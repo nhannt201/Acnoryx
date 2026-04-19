@@ -14,6 +14,7 @@ const api = {
   selectFolder: () => ipcRenderer.invoke('dialog:selectFolder'),
   getDefaultWorkspace: () => ipcRenderer.invoke('app:getDefaultWorkspace'),
   ensureConversationWorkspace: (convId: string) => ipcRenderer.invoke('app:ensureConversationWorkspace', convId),
+  getRootDir: () => ipcRenderer.invoke('app:getRootDir'),
   tools: {
     readFile: (workspace: string | null, path: string) =>
       ipcRenderer.invoke('tools:readFile', workspace, path),

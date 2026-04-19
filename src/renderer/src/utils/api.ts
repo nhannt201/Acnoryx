@@ -298,6 +298,43 @@ export async function sendLLMRequest(
 }
 
 /**
+ * Detect the conversation mode (chat | research | coding) from a user message.
+ * Makes a fast, single-shot LLM call with a tiny classification prompt.
+ * Returns null if the call fails or result is inconclusive.
+ */
+export async function detectConversationMode(
+  baseUrl: string,
+  provider: 'ollama' | 'lmstudio',
+  model: string,
+  userMessage: string
+): Promise<'chat' | 'research' | 'coding' | null> {
+  const prompt = `Classify the following user request into exactly one of these three modes:
+- chat: casual conversation, greetings, general questions, opinions
+- research: searching for information, looking something up, asking "what is", "how does", summarizing content
+- coding: writing code, creating files, building apps, fixing bugs, running commands, programming tasks
+
+Reply with ONLY one word: chat, research, or coding. No explanation.
+
+User request: "${userMessage.slice(0, 300)}"`
+
+  try {
+    const result = await sendLLMRequest(
+      baseUrl, provider, model,
+      [
+        { role: 'system', content: 'You are a classifier. Reply with only one word: chat, research, or coding.' },
+        { role: 'user', content: prompt }
+      ],
+      AbortSignal.timeout(8000)
+    )
+    const word = result.trim().toLowerCase().replace(/[^a-z]/g, '')
+    if (word === 'research' || word === 'coding' || word === 'chat') return word
+    return null
+  } catch {
+    return null
+  }
+}
+
+/**
  * Generate a short title for a conversation based on the first user message.
  * Runs as a separate LLM request (not part of the chat session).
  */

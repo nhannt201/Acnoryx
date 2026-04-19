@@ -2,13 +2,13 @@ import { useRef, useEffect, useState, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   AlertCircle, RefreshCw, Zap, MessageSquare, Code, Search,
-  ChevronDown, Check, Minimize2, Image as ImageIcon, X
+  ChevronDown, Check, Minimize2, Image as ImageIcon, X, Pencil
 } from 'lucide-react'
 import { ChatBubble, ChatInput, ThinkingBlock, ToolApprovalModal } from '@/components/molecules'
 import { Badge, Button, Text } from '@/components/atoms'
 import { TodoPanel } from '@/components/organisms/TodoPanel'
 import { useAppStore } from '@/stores/appStore'
-import { sendChatMessage, generateChatTitle } from '@/utils/api'
+import { sendChatMessage, generateChatTitle, detectConversationMode } from '@/utils/api'
 import { buildSystemPrompt, getFilteredTools } from '@/utils/systemPrompt'
 import { parseToolCalls, executeTool, toolRequiresPermission, formatToolResults } from '@/utils/toolExecutor'
 import type { ChatMessage, ChatError, FileAttachment, ToolCall, ToolResult, ConversationType, AgentStep, QueuedMessage } from '@/types'
@@ -16,6 +16,49 @@ import styles from './ChatPanel.module.css'
 
 const MAX_AGENT_ITERATIONS = 25
 const MAX_AUTO_NUDGES = 3
+
+function ChatTitleHeader({ title, onRename }: { title: string; onRename: (t: string) => void }) {
+  const { t } = useTranslation()
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState(title)
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  const startEdit = () => {
+    setDraft(title)
+    setEditing(true)
+    setTimeout(() => { inputRef.current?.select() }, 30)
+  }
+
+  const commit = () => {
+    const trimmed = draft.trim()
+    if (trimmed && trimmed !== title) onRename(trimmed)
+    setEditing(false)
+  }
+
+  return (
+    <div className={styles.chatHeader}>
+      {editing ? (
+        <input
+          ref={inputRef}
+          className={styles.chatTitleInput}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') commit()
+            if (e.key === 'Escape') setEditing(false)
+          }}
+          autoFocus
+        />
+      ) : (
+        <div className={styles.chatTitleDisplay} onDoubleClick={startEdit} title={t('chat.doubleClickRename')}>
+          <span className={styles.chatTitleText}>{title}</span>
+          <Pencil size={10} className={styles.chatTitleHint} />
+        </div>
+      )}
+    </div>
+  )
+}
 
 export function ChatPanel() {
   const { t, i18n } = useTranslation()
@@ -52,6 +95,7 @@ export function ChatPanel() {
   const addTerminalEntry = useAppStore((s) => s.addTerminalEntry)
   const setBrowserVisible = useAppStore((s) => s.setBrowserVisible)
   const addBrowserTab = useAppStore((s) => s.addBrowserTab)
+  const closeBrowserTab = useAppStore((s) => s.closeBrowserTab)
 
   const [thinkingContent, setThinkingContent] = useState('')
   const [thinkingDuration, setThinkingDuration] = useState(0)
@@ -61,7 +105,17 @@ export function ChatPanel() {
     resolve: (approved: ToolCall[]) => void
   } | null>(null)
   const [screenshotModal, setScreenshotModal] = useState<string | null>(null)
-  const [stepsCollapsed, setStepsCollapsed] = useState(false)
+  const [stepsCollapsed, setStepsCollapsed] = useState(true)
+  // Auto-expand steps panel when agent starts running; re-collapse when done
+  useEffect(() => {
+    if (isStreaming) setStepsCollapsed(false)
+    else setStepsCollapsed(true)
+  }, [isStreaming])
+  const [pendingModeSwitch, setPendingModeSwitch] = useState<{
+    detected: ConversationType
+    current: ConversationType
+    resolve: (accept: boolean) => void
+  } | null>(null)
 
   const addTodoPlan = useAppStore((s) => s.addTodoPlan)
   const updateTodoPlan = useAppStore((s) => s.updateTodoPlan)
@@ -208,29 +262,6 @@ export function ChatPanel() {
     setPendingApproval(null)
   }, [pendingApproval])
 
-  // Auto-detect conversation type from user message content
-  const detectConversationType = (text: string): ConversationType | null => {
-    const lower = text.toLowerCase()
-    // Coding patterns (vi + en)
-    const codePatterns = [
-      /\b(tạo|viết|sửa|fix|code|lập trình|debug|compile|build|deploy|refactor)\b.*\b(file|app|web|page|api|component|function|class|module|script|html|css|js|ts|py|server)\b/,
-      /\b(create|write|make|build|implement|develop|fix|debug)\b.*\b(file|app|web|page|api|component|function|class|module|script|html|css|js|ts|py|server)\b/,
-      /\b(npm|yarn|pip|git|docker|mkdir|install|init|run|start)\b/,
-      /\b(tạo|viết|sửa)\s+(code|mã|chương trình|ứng dụng|trang web)\b/
-    ]
-    // Research patterns (vi + en)
-    const researchPatterns = [
-      /\b(search|find|lookup|research|investigate|analyze|compare|review|tìm|tra cứu|nghiên cứu|phân tích|so sánh|tìm hiểu|khảo sát)\b/,
-      /\b(what is|how does|explain|tell me about|là gì|như thế nào|giải thích|cho biết)\b/,
-      /\b(tìm thông tin|tìm kiếm|tra cứu|xem|đọc)\b.*\b(web|internet|online|mạng|trang)\b/
-    ]
-    if (codePatterns.some((p) => p.test(lower))) return 'coding'
-    if (researchPatterns.some((p) => p.test(lower))) return 'research'
-    // Short casual messages → chat
-    if (lower.length < 50 && !/\b(tạo|create|write|build|search|find|tìm)\b/.test(lower)) return 'chat'
-    return null // keep current type
-  }
-
   const handleSend = useCallback(async (content: string, attachments?: FileAttachment[]) => {
     if (!activeConversationId || !providerConfig.model) return
 
@@ -259,11 +290,11 @@ export function ChatPanel() {
       updatedAt: Date.now()
     })
 
-    // Auto-detect conversation type from user intent
-    const detectedType = detectConversationType(content)
-    if (detectedType && detectedType !== activeConversation?.type) {
-      updateConversation(activeConversationId, { type: detectedType })
-    }
+    // --- LLM-based mode detection ---
+    // Run in parallel with early setup (non-blocking), then apply before agent loop starts
+    const modeDetectionPromise = detectConversationMode(
+      providerConfig.baseUrl, providerConfig.provider, providerConfig.model, content
+    )
 
     setIsStreaming(true)
     setIsThinking(true)
@@ -274,10 +305,19 @@ export function ChatPanel() {
     const abortController = new AbortController()
     abortRef.current = abortController
 
+    // Guarantee workspace is initialised before the agent starts any file ops
+    let effectiveWorkspace = workspacePath
+    if (!effectiveWorkspace) {
+      try {
+        effectiveWorkspace = await (window as any).api?.ensureConversationWorkspace?.(activeConversationId) ?? null
+        if (effectiveWorkspace) updateConversation(activeConversationId, { workspacePath: effectiveWorkspace })
+      } catch { /* proceed without workspace — safePath will surface the error per-tool */ }
+    }
+
     // Build system prompt with context
     const enabledTools = toolConfigs.filter((tc) => tc.enabled).map((tc) => tc.name)
     const systemPrompt = buildSystemPrompt({
-      workspacePath,
+      workspacePath: effectiveWorkspace,
       permissions: workspacePermissions,
       executionMode,
       enabledTools,
@@ -293,6 +333,28 @@ export function ChatPanel() {
     let totalToolsExecuted = 0 // tracks how many tools ran in this session
     const collectedSources: { url: string; title: string }[] = [] // browser source citations
     let usedBrowserTools = false // track if browser/search tools were used
+    const sessionBrowserTabIds: string[] = [] // track tabs opened this session
+
+    // Apply mode detection result (LLM call started in parallel earlier)
+    const currentType = activeConversation?.type ?? 'chat'
+    try {
+      const detectedMode = await modeDetectionPromise
+      if (detectedMode && detectedMode !== currentType) {
+        if (executionMode === 'auto') {
+          // Auto mode → switch immediately
+          updateConversation(activeConversationId, { type: detectedMode })
+        } else {
+          // Ask mode → show banner and wait for user decision
+          const accepted = await new Promise<boolean>((resolve) => {
+            setPendingModeSwitch({ detected: detectedMode, current: currentType, resolve })
+          })
+          setPendingModeSwitch(null)
+          if (accepted) {
+            updateConversation(activeConversationId, { type: detectedMode })
+          }
+        }
+      }
+    } catch { /* detection failed silently — keep current type */ }
 
     // Heuristic: does the response suggest the agent still has work to do?
     const looksLikeIncompleteTask = (content: string): boolean => {
@@ -525,7 +587,7 @@ export function ChatPanel() {
           setRightSidebarVisible(true)
         }
 
-        const result = await executeTool(tc, workspacePath)
+        const result = await executeTool(tc, effectiveWorkspace)
         results.push(result)
         updateAgentStep(toolStepId, { status: result.success ? 'done' : 'error' })
 
@@ -534,11 +596,13 @@ export function ChatPanel() {
           const url = tc.arguments.url as string
           // Extract title from result (format: "Navigated to: URL\nTitle: XXX\n...")
           const titleMatch = result.result.match(/Title:\s*(.+)/i)
+          const tabId = crypto.randomUUID()
           addBrowserTab({
-            id: crypto.randomUUID(),
+            id: tabId,
             url,
             title: titleMatch ? titleMatch[1].trim() : url
           })
+          sessionBrowserTabIds.push(tabId)
         }
 
         // Track web search/scrape as browser activity — force sidebar visible
@@ -593,6 +657,33 @@ export function ChatPanel() {
       const hasToolErrors = results.some((r) => !r.success)
       let systemContent = toolResultContent
 
+      // Build smart fix hints for known failure patterns
+      if (hasToolErrors) {
+        const hints: string[] = []
+        for (let ri = 0; ri < toolsToExecute.length; ri++) {
+          const tc = toolsToExecute[ri]
+          const res = results[ri]
+          if (!res.success) {
+            if (tc.name === 'run_command') {
+              const cmd = (tc.arguments.command as string) || ''
+              // Detect shell file-creation patterns (bash-style redirection / heredoc)
+              if (/>>?\s*\w|cat\s.*<<|printf\s.*>>?|tee\s|type\s.*>/i.test(cmd)) {
+                hints.push(
+                  'CRITICAL: You used shell redirection to write a file — this does NOT work on Windows/PowerShell. ' +
+                  'You MUST call the `write_file` tool instead: provide the file path and the FULL content as tool arguments. ' +
+                  'Never use `echo >`, `cat >`, `printf >`, `tee`, or heredoc to create files.'
+                )
+              } else {
+                hints.push(`Command failed. Try a different command syntax or PowerShell-compatible alternative.`)
+              }
+            }
+          }
+        }
+        if (hints.length > 0) {
+          systemContent += '\n\n[SYSTEM FIX REQUIRED: ' + hints.join(' | ') + ']'
+        }
+      }
+
       // In auto mode, nudge the LLM to keep trying when tools fail
       if (executionMode === 'auto' && hasToolErrors) {
         systemContent += '\n\n[SYSTEM: One or more tools failed. You are in automatic mode — do NOT give up or suggest alternatives to the user. Instead, try a different approach or alternative tool to accomplish the same goal. Keep executing.]'
@@ -609,6 +700,10 @@ export function ChatPanel() {
         messages: currentMessages,
         updatedAt: Date.now()
       })
+
+      // Language enforcement reminder — injected every continuation to prevent language drift
+      const langName = i18n.language === 'vi' ? 'Vietnamese (Tiếng Việt)' : 'English'
+      systemContent += `\n\n[MANDATORY: Your ENTIRE reply MUST be written in ${langName}. Do NOT use Chinese (中文), Japanese, or any other language. This rule overrides everything else.]`
 
       // Continue the loop for LLM to process tool results
       shouldContinue = true
@@ -628,15 +723,11 @@ export function ChatPanel() {
       }
     }
 
-    // Auto-close browser sidebar if it was opened for search but no interactive browser tools remain
-    if (usedBrowserTools) {
-      const usedInteractiveBrowser = currentMessages.some((m) =>
-        m.role === 'system' && (m.content.includes('browser_navigate') || m.content.includes('browser_click'))
-      )
-      if (!usedInteractiveBrowser) {
-        setBrowserVisible(false)
-        setRightSidebarVisible(false)
-      }
+    // Close all browser tabs opened during this session, then hide the sidebar
+    if (sessionBrowserTabIds.length > 0 || usedBrowserTools) {
+      sessionBrowserTabIds.forEach((id) => closeBrowserTab(id))
+      setBrowserVisible(false)
+      setRightSidebarVisible(false)
     }
 
     setIsStreaming(false)
@@ -644,12 +735,16 @@ export function ChatPanel() {
     abortRef.current = null
 
     // Auto-rename conversation after first user message
+    // Use currentMessages (live) for user count; use startsWith so "Cuộc trò chuyện mới 2" etc. also match
     const conv = conversations.find((c) => c.id === activeConversationId)
-    if (conv && conv.messages.filter((m) => m.role === 'user').length <= 1 && conv.title === t('chat.newChat')) {
+    const userMsgCount = currentMessages.filter((m) => m.role === 'user').length
+    const isDefaultTitle = conv ? conv.title.startsWith(t('chat.newChat')) : false
+    if (conv && userMsgCount <= 1 && isDefaultTitle) {
       generateChatTitle(providerConfig.baseUrl, providerConfig.provider, providerConfig.model, content)
         .then((title) => {
-          if (title && title !== 'New Chat') {
-            updateConversation(activeConversationId, { title })
+          const trimmed = title?.replace(/^["']|["']$/g, '').trim()
+          if (trimmed && trimmed !== 'New Chat' && trimmed !== t('chat.newChat')) {
+            updateConversation(activeConversationId, { title: trimmed })
           }
         })
         .catch(() => { /* ignore title generation failures */ })
@@ -665,7 +760,7 @@ export function ChatPanel() {
   }, [activeConversationId, messages, providerConfig, updateConversation, setIsStreaming,
     workspacePath, workspacePermissions, executionMode, requestApproval, t, toolConfigs,
     isStreaming, addQueuedMessage, popQueuedMessage, addAgentStep, updateAgentStep,
-    clearAgentSteps, setRightSidebarVisible, addTerminalEntry, setBrowserVisible, addBrowserTab, conversations])
+    clearAgentSteps, setRightSidebarVisible, addTerminalEntry, setBrowserVisible, addBrowserTab, closeBrowserTab, conversations])
 
   const handleRetry = useCallback((errorMsgId: string) => {
     if (!activeConversationId) return
@@ -787,7 +882,13 @@ export function ChatPanel() {
     <div className={styles.panel}>
       {activePlan && <TodoPanel plan={activePlan} />}
 
-      {/* Context bar with compact button */}
+      {/* Chat title header */}
+      <ChatTitleHeader
+        title={activeConversation.title}
+        onRename={(newTitle) => updateConversation(activeConversationId, { title: newTitle, updatedAt: Date.now() })}
+      />
+
+      {/* Context bar — compact button only visible when there's enough history to compact */}
       <div className={styles.contextBar}>
         <span className={styles.contextLabel}>{t('chat.context')}</span>
         <div className={styles.tokenBar}>
@@ -802,58 +903,12 @@ export function ChatPanel() {
         {isNearLimit && (
           <Badge size="xs" variant="warning">{t('chat.nearLimit')}</Badge>
         )}
-        <button className={styles.compactBtn} onClick={handleCompact} title={t('chat.compact')}>
-          <Minimize2 size={12} /> {t('chat.compact')}
-        </button>
-      </div>
-
-      {/* Agent steps */}
-      {agentSteps.length > 0 && (
-        <div className={styles.stepsPanel}>
-          <button className={styles.stepsToggle} onClick={() => setStepsCollapsed(!stepsCollapsed)}>
-            <Zap size={12} />
-            <span>{t('chat.agentSteps')} ({agentSteps.filter((s: AgentStep) => s.status === 'done').length}/{agentSteps.length})</span>
-            <ChevronDown size={12} className={stepsCollapsed ? styles.rotated : ''} />
+        {messages.length > 8 && (
+          <button className={styles.compactBtn} onClick={handleCompact} title={t('chat.compact')}>
+            <Minimize2 size={12} /> {t('chat.compact')}
           </button>
-          {!stepsCollapsed && (
-            <div className={styles.stepsList} ref={(el) => { if (el) el.scrollTop = el.scrollHeight }}>
-              {agentSteps.map((step: AgentStep) => (
-                <div key={step.id} className={`${styles.stepItem} ${styles[`step_${step.status}`]} ${step.status === 'running' ? styles.stepItemActive : ''}`}>
-                  <div className={styles.stepHeader}>
-                    {step.status === 'done' ? <Check size={10} /> : step.status === 'error' ? <AlertCircle size={10} /> : <Zap size={10} className={styles.stepRunning} />}
-                    <span className={styles.stepLabel}>{step.label}</span>
-                    {step.detail && <span className={styles.stepDetail}>{step.detail}</span>}
-                    {step.subTasks && step.subTasks.length > 0 && (
-                      <button className={styles.subTaskToggle} onClick={(e) => { e.stopPropagation(); const el = (e.currentTarget.parentElement?.nextElementSibling as HTMLElement); if (el) el.style.display = el.style.display === 'none' ? 'block' : 'none' }}>
-                        <ChevronDown size={10} />
-                      </button>
-                    )}
-                  </div>
-                  {step.subTasks && step.subTasks.length > 0 && (
-                    <div className={styles.subTasksList}>
-                      {step.subTasks.map((sub) => (
-                        <div key={sub.id} className={`${styles.subTaskItem} ${styles[`step_${sub.status}`]}`}>
-                          <span className={styles.subTaskLabel}>
-                            {sub.status === 'done' ? <Check size={8} /> : sub.status === 'error' ? <AlertCircle size={8} /> : <Zap size={8} className={styles.stepRunning} />}
-                            {sub.label}
-                          </span>
-                          {sub.thinking && (
-                            <details className={styles.subTaskThinking}>
-                              <summary>{t('chat.thinking')}</summary>
-                              <pre>{sub.thinking}</pre>
-                            </details>
-                          )}
-                          {sub.result && <span className={styles.subTaskResult}>{sub.result.slice(0, 100)}</span>}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
+        )}
+      </div>
 
       <div className={styles.messages}>
         {messages.map((msg) => (
@@ -919,6 +974,54 @@ export function ChatPanel() {
         <div ref={messagesEndRef} />
       </div>
 
+      {/* Agent steps — pinned above input, collapsed by default, expands while streaming */}
+      {agentSteps.length > 0 && (
+        <div className={styles.stepsPanel}>
+          <button className={styles.stepsToggle} onClick={() => setStepsCollapsed((v) => !v)}>
+            <Zap size={12} />
+            <span>{t('chat.agentSteps')} ({agentSteps.filter((s: AgentStep) => s.status === 'done').length}/{agentSteps.length})</span>
+            <ChevronDown size={12} className={stepsCollapsed ? styles.rotated : ''} />
+          </button>
+          {!stepsCollapsed && (
+            <div className={styles.stepsList} ref={(el) => { if (el) el.scrollTop = el.scrollHeight }}>
+              {agentSteps.map((step: AgentStep) => (
+                <div key={step.id} className={`${styles.stepItem} ${styles[`step_${step.status}`]} ${step.status === 'running' ? styles.stepItemActive : ''}`}>
+                  <div className={styles.stepHeader}>
+                    {step.status === 'done' ? <Check size={10} /> : step.status === 'error' ? <AlertCircle size={10} /> : <Zap size={10} className={styles.stepRunning} />}
+                    <span className={styles.stepLabel}>{step.label}</span>
+                    {step.detail && <span className={styles.stepDetail}>{step.detail}</span>}
+                    {step.subTasks && step.subTasks.length > 0 && (
+                      <button className={styles.subTaskToggle} onClick={(e) => { e.stopPropagation(); const el = (e.currentTarget.parentElement?.nextElementSibling as HTMLElement); if (el) el.style.display = el.style.display === 'none' ? 'block' : 'none' }}>
+                        <ChevronDown size={10} />
+                      </button>
+                    )}
+                  </div>
+                  {step.subTasks && step.subTasks.length > 0 && (
+                    <div className={styles.subTasksList}>
+                      {step.subTasks.map((sub) => (
+                        <div key={sub.id} className={`${styles.subTaskItem} ${styles[`step_${sub.status}`]}`}>
+                          <span className={styles.subTaskLabel}>
+                            {sub.status === 'done' ? <Check size={8} /> : sub.status === 'error' ? <AlertCircle size={8} /> : <Zap size={8} className={styles.stepRunning} />}
+                            {sub.label}
+                          </span>
+                          {sub.thinking && (
+                            <details className={styles.subTaskThinking}>
+                              <summary>{t('chat.thinking')}</summary>
+                              <pre>{sub.thinking}</pre>
+                            </details>
+                          )}
+                          {sub.result && <span className={styles.subTaskResult}>{sub.result.slice(0, 100)}</span>}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       <ChatInput
         onSend={handleSend}
         onStop={handleStop}
@@ -931,6 +1034,24 @@ export function ChatPanel() {
           onApprove={handleApprove}
           onDeny={handleDeny}
         />
+      )}
+
+      {/* Mode switch banner — shown in "ask" execution mode when LLM detects different intent */}
+      {pendingModeSwitch && (
+        <div className={styles.modeSwitchBanner}>
+          <span className={styles.modeSwitchText}>
+            {t('chat.modeSwitchPrompt', {
+              from: t(`chat.type${pendingModeSwitch.current.charAt(0).toUpperCase() + pendingModeSwitch.current.slice(1)}`),
+              to: t(`chat.type${pendingModeSwitch.detected.charAt(0).toUpperCase() + pendingModeSwitch.detected.slice(1)}`)
+            })}
+          </span>
+          <button className={styles.modeSwitchAccept} onClick={() => pendingModeSwitch.resolve(true)}>
+            {t('chat.modeSwitchAccept')}
+          </button>
+          <button className={styles.modeSwitchDecline} onClick={() => pendingModeSwitch.resolve(false)}>
+            {t('chat.modeSwitchDecline')}
+          </button>
+        </div>
       )}
 
       {/* Screenshot modal */}

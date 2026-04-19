@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { X, Globe } from 'lucide-react'
+import { useState, useRef, useEffect } from 'react'
+import { X, Globe, ExternalLink, AlertTriangle } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { IconButton, Input } from '@/components/atoms'
 import { useAppStore } from '@/stores/appStore'
@@ -14,8 +14,35 @@ export function BrowserPanel() {
   const addBrowserTab = useAppStore((s) => s.addBrowserTab)
 
   const [urlInput, setUrlInput] = useState('')
+  const [failedUrls, setFailedUrls] = useState<Record<string, string>>({}) // tabId -> errorDesc
+  const webviewRef = useRef<HTMLElement | null>(null)
 
   const activeTab = browserTabs.find((t) => t.id === activeBrowserTab)
+
+  // Attach did-fail-load listener whenever activeTab changes
+  useEffect(() => {
+    const wv = webviewRef.current as any
+    if (!wv || !activeTab) return
+
+    const onFailLoad = (_event: any, errorCode: number, errorDesc: string, url: string) => {
+      // ERR_ABORTED (-3) means page blocked embedding — silently redirect to external
+      if (errorCode === -3) {
+        window.open(url, '_blank', 'noopener')
+        return
+      }
+      setFailedUrls((prev) => ({ ...prev, [activeTab.id]: errorDesc || `Error ${errorCode}` }))
+    }
+
+    wv.addEventListener('did-fail-load', onFailLoad)
+    // Clear error when navigation starts again
+    const onStart = () => setFailedUrls((prev) => { const n = { ...prev }; delete n[activeTab.id]; return n })
+    wv.addEventListener('did-start-loading', onStart)
+
+    return () => {
+      wv.removeEventListener('did-fail-load', onFailLoad)
+      wv.removeEventListener('did-start-loading', onStart)
+    }
+  }, [activeTab?.id, activeTab?.url])
 
   const handleNavigate = () => {
     const url = urlInput.trim()
@@ -24,7 +51,6 @@ export function BrowserPanel() {
     const fullUrl = url.startsWith('http') ? url : `https://${url}`
 
     if (activeTab) {
-      // Update existing tab
       const tabs = browserTabs.map((tab) =>
         tab.id === activeTab.id ? { ...tab, url: fullUrl } : tab
       )
@@ -53,6 +79,8 @@ export function BrowserPanel() {
       </div>
     )
   }
+
+  const activeTabError = activeTab ? failedUrls[activeTab.id] : undefined
 
   return (
     <div className={styles.panel}>
@@ -84,15 +112,30 @@ export function BrowserPanel() {
       </div>
 
       <div className={styles.content}>
-        {activeTab && (
+        {activeTab && !activeTabError && (
           <webview
+            ref={webviewRef as any}
             src={activeTab.url}
             className={styles.webview}
             // @ts-expect-error webview is electron-specific
             allowpopups="true"
           />
         )}
+        {activeTab && activeTabError && (
+          <div className={styles.loadError}>
+            <AlertTriangle size={28} className={styles.loadErrorIcon} />
+            <p className={styles.loadErrorText}>{activeTabError}</p>
+            <button
+              className={styles.loadErrorBtn}
+              onClick={() => window.open(activeTab.url, '_blank', 'noopener')}
+            >
+              <ExternalLink size={14} />
+              {t('browser.openExternal', { defaultValue: 'Mở trong trình duyệt ngoài' })}
+            </button>
+          </div>
+        )}
       </div>
     </div>
   )
 }
+

@@ -34,6 +34,17 @@ function createWindow(): void {
     return { action: 'deny' }
   })
 
+  // Intercept any in-page navigation to external URLs and open them in the OS browser
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    const internalOrigin = is.dev
+      ? (process.env['ELECTRON_RENDERER_URL'] ?? '')
+      : `file://`
+    if (!url.startsWith(internalOrigin)) {
+      event.preventDefault()
+      shell.openExternal(url)
+    }
+  })
+
   if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
     mainWindow.loadURL(process.env['ELECTRON_RENDERER_URL'])
   } else {
@@ -73,6 +84,13 @@ function createWindow(): void {
     const base = join(app.getPath('home'), '.acnoryx', 'workspaces', convId)
     mkdirSync(base, { recursive: true })
     return base
+  })
+
+  // Get root Acnoryx directory (~/.acnoryx)
+  ipcMain.handle('app:getRootDir', () => {
+    const root = join(app.getPath('home'), '.acnoryx')
+    mkdirSync(root, { recursive: true })
+    return root
   })
 }
 

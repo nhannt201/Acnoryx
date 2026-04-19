@@ -116,6 +116,9 @@ export async function executeTool(call: ToolCall, workspacePath: string | null):
         const command = args.command as string
         const cwd = (args.cwd as string) || undefined
         result = await window.api.tools.runCommand(workspacePath, command, cwd)
+        if (result.startsWith('Command failed:')) {
+          return { toolCallId: call.id, name, result, success: false }
+        }
         break
       }
       case 'create_plan': {
@@ -277,12 +280,18 @@ export async function executeTool(call: ToolCall, workspacePath: string | null):
         const engine = (args.engine as string) || 'duckduckgo'
         const numResults = (args.num_results as number) || 5
         result = await window.api.tools.webSearch(query, engine, numResults)
+        if (result.startsWith('Search error:') || result.startsWith('Error:')) {
+          return { toolCallId: call.id, name, result, success: false }
+        }
         break
       }
       case 'web_scrape': {
         const url = args.url as string
         const maxLength = (args.max_length as number) || 5000
         result = await window.api.tools.webScrape(url, maxLength)
+        if (result.startsWith('Scrape error:') || result.startsWith('Error:')) {
+          return { toolCallId: call.id, name, result, success: false }
+        }
         break
       }
       default:

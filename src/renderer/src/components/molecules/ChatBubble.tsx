@@ -28,12 +28,40 @@ function cleanContentForDisplay(content: string): string {
   return cleaned
 }
 
+/**
+ * Detect and extract the trailing "sources" block that looks like:
+ * \n\n---\n**...**:\n1. [title](url)\n2. [title](url)
+ */
+function splitSourceBlock(content: string): { main: string; sources: Array<{ title: string; url: string }> } {
+  const dividerIdx = content.lastIndexOf('\n\n---\n**')
+  if (dividerIdx === -1) return { main: content, sources: [] }
+
+  const main = content.slice(0, dividerIdx)
+  const sourceSection = content.slice(dividerIdx)
+  const linkRegex = /\d+\.\s*\[([^\]]+)\]\(([^)]+)\)/g
+  const sources: Array<{ title: string; url: string }> = []
+  let m: RegExpExecArray | null
+  while ((m = linkRegex.exec(sourceSection)) !== null) {
+    sources.push({ title: m[1], url: m[2] })
+  }
+  if (sources.length === 0) return { main: content, sources: [] }
+  return { main, sources }
+}
+
+/** Open a URL in the OS default browser via window.open (Electron intercepts via setWindowOpenHandler) */
+function openExternal(url: string) {
+  window.open(url, '_blank', 'noopener')
+}
+
 export function ChatBubble({ message }: ChatBubbleProps) {
   const isUser = message.role === 'user'
   const isSystem = message.role === 'system'
 
   // Hide system messages (tool results) from display
   if (isSystem) return null
+
+  const rawContent = cleanContentForDisplay(message.content)
+  const { main, sources } = splitSourceBlock(rawContent)
 
   return (
     <div className={`${styles.wrapper} ${isUser ? styles.user : styles.assistant}`}>
@@ -42,9 +70,42 @@ export function ChatBubble({ message }: ChatBubbleProps) {
           <div className={styles.content}>{message.content}</div>
         ) : (
           <div className={styles.markdown}>
-            <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeHighlight]}>
-              {cleanContentForDisplay(message.content)}
+            <ReactMarkdown
+              remarkPlugins={[remarkGfm]}
+              rehypePlugins={[rehypeHighlight]}
+              components={{
+                a: ({ href, children }) => (
+                  <a
+                    href={href}
+                    onClick={(e) => {
+                      if (href && (href.startsWith('http://') || href.startsWith('https://'))) {
+                        e.preventDefault()
+                        openExternal(href)
+                      }
+                    }}
+                  >
+                    {children}
+                  </a>
+                )
+              }}
+            >
+              {main}
             </ReactMarkdown>
+            {sources.length > 0 && (
+              <div className={styles.sourcesRow}>
+                <span className={styles.sourcesLabel}>🔗</span>
+                {sources.map((s, i) => (
+                  <button
+                    key={i}
+                    className={styles.sourceChip}
+                    onClick={() => openExternal(s.url)}
+                    title={s.url}
+                  >
+                    {i + 1}. {s.title.length > 40 ? s.title.slice(0, 40) + '…' : s.title}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         )}
         {message.isStreaming && <span className={styles.cursor}>▋</span>}

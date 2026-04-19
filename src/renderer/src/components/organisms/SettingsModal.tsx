@@ -17,12 +17,11 @@ export function SettingsModal() {
   const workspacePermissions = useAppStore((s) => s.workspacePermissions)
   const setWorkspacePermissions = useAppStore((s) => s.setWorkspacePermissions)
   const resetWorkspacePermissions = useAppStore((s) => s.resetWorkspacePermissions)
-  const activeConversationId = useAppStore((s) => s.activeConversationId)
-  const conversations = useAppStore((s) => s.conversations)
-  const workspacePath = conversations.find((c) => c.id === activeConversationId)?.workspacePath ?? null
   const toolConfigs = useAppStore((s) => s.toolConfigs)
   const setToolEnabled = useAppStore((s) => s.setToolEnabled)
   const resetToolConfigs = useAppStore((s) => s.resetToolConfigs)
+
+  const [rootDir, setRootDir] = useState<string | null>(null)
 
   const [baseUrl, setBaseUrl] = useState(providerConfig.baseUrl)
   const [model, setModel] = useState(providerConfig.model)
@@ -45,6 +44,7 @@ export function SettingsModal() {
       setDetectedContextWindow(providerConfig.detectedContextWindow ?? null)
       setContextWindowError(null)
       loadModels()
+      ;(window as any).api?.getRootDir?.().then((dir: string) => setRootDir(dir)).catch(() => {})
     }
   }, [settingsOpen])
 
@@ -203,12 +203,16 @@ export function SettingsModal() {
         </section>
 
         <section className={styles.section}>
-          <h3 className={styles.sectionTitle}>{t('settings.workspace')}</h3>
-          {workspacePath && (
-            <div className={styles.field}>
-              <Text size="xs" color="tertiary" mono>{workspacePath}</Text>
-            </div>
-          )}
+          <h3 className={styles.sectionTitle}>{t('settings.rootDir')}</h3>
+          <div className={styles.field}>
+            <Text size="xs" color="tertiary">{t('settings.rootDirDesc')}</Text>
+            {rootDir && (
+              <Text size="xs" color="tertiary" mono style={{ marginTop: 4, wordBreak: 'break-all' }}>{rootDir}</Text>
+            )}
+            <Text size="xs" color="tertiary" style={{ marginTop: 4 }}>
+              {t('settings.rootDirWorkspaces')} <code>workspaces/&lt;chat-id&gt;/</code>
+            </Text>
+          </div>
           <div className={styles.permissionsGrid}>
             <div className={styles.permissionRow}>
               <Toggle

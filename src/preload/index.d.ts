@@ -46,6 +46,7 @@ declare global {
       selectFolder: () => Promise<string | null>
       getDefaultWorkspace: () => Promise<string>
       ensureConversationWorkspace: (convId: string) => Promise<string>
+      getRootDir: () => Promise<string>
       tools: ToolsAPI
     }
   }
