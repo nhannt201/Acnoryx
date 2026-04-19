@@ -1,6 +1,6 @@
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { Plus, Settings } from 'lucide-react'
+import { Plus, Settings, Brain, ChevronDown, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { IconButton } from '@/components/atoms'
 import { SidebarItem } from '@/components/molecules'
@@ -10,6 +10,7 @@ import styles from './Sidebar.module.css'
 export function Sidebar() {
   const { t } = useTranslation()
   const parentRef = useRef<HTMLDivElement>(null)
+  const [memoryOpen, setMemoryOpen] = useState(false)
 
   const conversations = useAppStore((s) => s.conversations)
   const activeConversationId = useAppStore((s) => s.activeConversationId)
@@ -18,6 +19,10 @@ export function Sidebar() {
   const deleteConversation = useAppStore((s) => s.deleteConversation)
   const addConversation = useAppStore((s) => s.addConversation)
   const setSettingsOpen = useAppStore((s) => s.setSettingsOpen)
+  const globalMemory = useAppStore((s) => s.globalMemory)
+  const memoryEntries = useAppStore((s) => s.memoryEntries)
+  const removeGlobalMemory = useAppStore((s) => s.removeGlobalMemory)
+  const removeMemoryEntry = useAppStore((s) => s.removeMemoryEntry)
 
   const virtualizer = useVirtualizer({
     count: conversations.length,
@@ -92,6 +97,44 @@ export function Sidebar() {
                 </div>
               )
             })}
+          </div>
+        )}
+      </div>
+
+      {/* Memory section */}
+      <div className={styles.memorySection}>
+        <button className={styles.memoryToggle} onClick={() => setMemoryOpen(!memoryOpen)}>
+          <Brain size={13} />
+          <span>{t('sidebar.memory', { defaultValue: 'Memory' })}</span>
+          <span className={styles.memoryCount}>{globalMemory.length + memoryEntries.length}</span>
+          <ChevronDown size={12} className={memoryOpen ? '' : styles.memoryRotated} />
+        </button>
+        {memoryOpen && (
+          <div className={styles.memoryList}>
+            {globalMemory.length === 0 && memoryEntries.length === 0 ? (
+              <div className={styles.memoryEmpty}>{t('sidebar.noMemory', { defaultValue: 'No saved memory' })}</div>
+            ) : (
+              <>
+                {globalMemory.map((entry) => (
+                  <div key={entry.id} className={styles.memoryItem}>
+                    <span className={styles.memoryKey}>{entry.key}</span>
+                    <span className={styles.memoryValue}>{entry.value.slice(0, 60)}</span>
+                    <button className={styles.memoryDelete} onClick={() => removeGlobalMemory(entry.id)}>
+                      <Trash2 size={10} />
+                    </button>
+                  </div>
+                ))}
+                {memoryEntries.map((entry) => (
+                  <div key={entry.id} className={styles.memoryItem}>
+                    <span className={styles.memoryKey}>{entry.key}</span>
+                    <span className={styles.memoryValue}>{entry.value.slice(0, 60)}</span>
+                    <button className={styles.memoryDelete} onClick={() => removeMemoryEntry(entry.id)}>
+                      <Trash2 size={10} />
+                    </button>
+                  </div>
+                ))}
+              </>
+            )}
           </div>
         )}
       </div>

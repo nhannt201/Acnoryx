@@ -6,7 +6,13 @@ import type {
   BrowserTab,
   TodoPlan,
   WorkspacePermissions,
-  MemoryEntry
+  ExecutionMode,
+  MemoryEntry,
+  ToolConfig,
+  TerminalEntry,
+  AgentStep,
+  QueuedMessage,
+  SubAgentTask
 } from '@/types'
 
 const DEFAULT_PERMISSIONS: WorkspacePermissions = {
@@ -63,12 +69,49 @@ interface AppState {
   resetWorkspacePermissions: () => void
   workspacePath: string | null
   setWorkspacePath: (path: string | null) => void
+  executionMode: ExecutionMode
+  setExecutionMode: (mode: ExecutionMode) => void
 
   // Memory
   memoryEntries: MemoryEntry[]
   addMemoryEntry: (entry: MemoryEntry) => void
   removeMemoryEntry: (id: string) => void
   clearMemory: () => void
+
+  // Tool config
+  toolConfigs: ToolConfig[]
+  setToolEnabled: (name: string, enabled: boolean) => void
+  resetToolConfigs: () => void
+
+  // Right sidebar (browser + terminal)
+  rightSidebarVisible: boolean
+  setRightSidebarVisible: (visible: boolean) => void
+  terminalEntries: TerminalEntry[]
+  addTerminalEntry: (entry: TerminalEntry) => void
+  clearTerminalEntries: () => void
+
+  // Agent steps (progress indicators)
+  agentSteps: AgentStep[]
+  addAgentStep: (step: AgentStep) => void
+  updateAgentStep: (id: string, updates: Partial<AgentStep>) => void
+  clearAgentSteps: () => void
+
+  // Message queue (when agent is running)
+  queuedMessages: QueuedMessage[]
+  addQueuedMessage: (msg: QueuedMessage) => void
+  popQueuedMessage: () => QueuedMessage | undefined
+  clearQueuedMessages: () => void
+
+  // Global memory (persists across all conversations)
+  globalMemory: MemoryEntry[]
+  addGlobalMemory: (entry: MemoryEntry) => void
+  removeGlobalMemory: (id: string) => void
+
+  // Sub-agent tasks (for showing sub-agent progress)
+  subAgentTasks: SubAgentTask[]
+  addSubAgentTask: (task: SubAgentTask) => void
+  updateSubAgentTask: (id: string, updates: Partial<SubAgentTask>) => void
+  clearSubAgentTasks: () => void
 }
 
 const loadConversations = (): Conversation[] => {
@@ -89,6 +132,15 @@ const loadProviderConfig = (): ProviderConfig => {
   }
 }
 
+const loadGlobalMemory = (): MemoryEntry[] => {
+  try {
+    const data = localStorage.getItem('acnoryx-global-memory')
+    return data ? JSON.parse(data) : []
+  } catch {
+    return []
+  }
+}
+
 const loadWorkspacePermissions = (): WorkspacePermissions => {
   try {
     const data = localStorage.getItem('acnoryx-workspace-perms')
@@ -104,6 +156,54 @@ const loadMemory = (): MemoryEntry[] => {
     return data ? JSON.parse(data) : []
   } catch {
     return []
+  }
+}
+
+const DEFAULT_TOOL_CONFIGS: ToolConfig[] = [
+  { name: 'read_file', label: 'Read File', category: 'file', enabled: true, description: 'Read file contents' },
+  { name: 'write_file', label: 'Write File', category: 'file', enabled: true, description: 'Create/overwrite files' },
+  { name: 'update_file', label: 'Update File', category: 'file', enabled: true, description: 'Partial file edits' },
+  { name: 'delete_file', label: 'Delete File', category: 'file', enabled: true, description: 'Remove files/folders' },
+  { name: 'list_directory', label: 'List Directory', category: 'file', enabled: true, description: 'Browse folder contents' },
+  { name: 'search_files', label: 'Search Files', category: 'file', enabled: true, description: 'Search content in files' },
+  { name: 'run_command', label: 'Run Command', category: 'terminal', enabled: true, description: 'Execute shell commands' },
+  { name: 'git_commit', label: 'Git Commit', category: 'git', enabled: true, description: 'Stage and commit changes' },
+  { name: 'git_revert', label: 'Git Revert', category: 'git', enabled: true, description: 'Revert to previous state' },
+  { name: 'browser_navigate', label: 'Navigate', category: 'browser', enabled: true, description: 'Open URL in browser' },
+  { name: 'browser_screenshot', label: 'Screenshot', category: 'browser', enabled: true, description: 'Capture page screenshot' },
+  { name: 'browser_click', label: 'Click', category: 'browser', enabled: true, description: 'Click element on page' },
+  { name: 'browser_type', label: 'Type', category: 'browser', enabled: true, description: 'Type text into fields' },
+  { name: 'browser_extract', label: 'Extract Content', category: 'browser', enabled: true, description: 'Extract text/HTML from page' },
+  { name: 'browser_dom', label: 'Get DOM', category: 'browser', enabled: true, description: 'Get rendered DOM source' },
+  { name: 'browser_close_tab', label: 'Close Tab', category: 'browser', enabled: true, description: 'Close a browser tab' },
+  { name: 'browser_new_tab', label: 'New Tab', category: 'browser', enabled: true, description: 'Open new browser tab' },
+  { name: 'browser_crop', label: 'Crop Screenshot', category: 'browser', enabled: true, description: 'Crop region from screenshot' },
+  { name: 'save_memory', label: 'Save Memory', category: 'memory', enabled: true, description: 'Store key-value data' },
+  { name: 'read_memory', label: 'Read Memory', category: 'memory', enabled: true, description: 'Retrieve stored data' },
+  { name: 'save_global_memory', label: 'Save Global Memory', category: 'memory', enabled: true, description: 'Store data across all chats' },
+  { name: 'read_global_memory', label: 'Read Global Memory', category: 'memory', enabled: true, description: 'Read app-wide stored data' },
+  { name: 'log_attempt', label: 'Log Attempt', category: 'memory', enabled: true, description: 'Record failed approaches' },
+  { name: 'search_chat_history', label: 'Search History', category: 'memory', enabled: true, description: 'Search past conversations' },
+  { name: 'web_search', label: 'Web Search', category: 'search', enabled: true, description: 'Search the web via engines' },
+  { name: 'web_scrape', label: 'Web Scrape', category: 'search', enabled: true, description: 'Fetch & summarize a URL' },
+  { name: 'create_plan', label: 'Create Plan', category: 'planning', enabled: true, description: 'Create execution plan' },
+  { name: 'update_task_status', label: 'Update Task', category: 'planning', enabled: true, description: 'Update task progress' },
+  { name: 'revise_plan', label: 'Revise Plan', category: 'planning', enabled: true, description: 'Modify existing plan' },
+  { name: 'spawn_subagent', label: 'Sub-Agent', category: 'planning', enabled: true, description: 'Spawn parallel sub-agent' }
+]
+
+const loadToolConfigs = (): ToolConfig[] => {
+  try {
+    const data = localStorage.getItem('acnoryx-tool-configs')
+    if (!data) return DEFAULT_TOOL_CONFIGS
+    const saved = JSON.parse(data) as ToolConfig[]
+    // Merge with defaults (in case new tools were added)
+    return DEFAULT_TOOL_CONFIGS.map((def) => {
+      const found = saved.find((s) => s.name === def.name)
+      return found ? { ...def, enabled: found.enabled } : def
+    })
+  } catch {
+    return DEFAULT_TOOL_CONFIGS
   }
 }
 
@@ -224,6 +324,11 @@ export const useAppStore = create<AppState>((set, get) => ({
     else localStorage.removeItem('acnoryx-workspace-path')
     set({ workspacePath: path })
   },
+  executionMode: (localStorage.getItem('acnoryx-exec-mode') as ExecutionMode) || 'ask',
+  setExecutionMode: (mode) => {
+    localStorage.setItem('acnoryx-exec-mode', mode)
+    set({ executionMode: mode })
+  },
 
   // Memory
   memoryEntries: loadMemory(),
@@ -240,5 +345,68 @@ export const useAppStore = create<AppState>((set, get) => ({
   clearMemory: () => {
     localStorage.removeItem('acnoryx-memory')
     set({ memoryEntries: [] })
-  }
+  },
+
+  // Tool config
+  toolConfigs: loadToolConfigs(),
+  setToolEnabled: (name, enabled) => {
+    const configs = get().toolConfigs.map((t) => (t.name === name ? { ...t, enabled } : t))
+    localStorage.setItem('acnoryx-tool-configs', JSON.stringify(configs))
+    set({ toolConfigs: configs })
+  },
+  resetToolConfigs: () => {
+    localStorage.removeItem('acnoryx-tool-configs')
+    set({ toolConfigs: DEFAULT_TOOL_CONFIGS })
+  },
+
+  // Right sidebar
+  rightSidebarVisible: false,
+  setRightSidebarVisible: (visible) => set({ rightSidebarVisible: visible }),
+  terminalEntries: [],
+  addTerminalEntry: (entry) => {
+    const entries = [...get().terminalEntries, entry].slice(-50) // keep last 50
+    set({ terminalEntries: entries })
+  },
+  clearTerminalEntries: () => set({ terminalEntries: [] }),
+
+  // Agent steps
+  agentSteps: [],
+  addAgentStep: (step) => set({ agentSteps: [...get().agentSteps, step] }),
+  updateAgentStep: (id, updates) => {
+    set({ agentSteps: get().agentSteps.map((s) => (s.id === id ? { ...s, ...updates } : s)) })
+  },
+  clearAgentSteps: () => set({ agentSteps: [] }),
+
+  // Message queue
+  queuedMessages: [],
+  addQueuedMessage: (msg) => set({ queuedMessages: [...get().queuedMessages, msg] }),
+  popQueuedMessage: () => {
+    const msgs = get().queuedMessages
+    if (msgs.length === 0) return undefined
+    const [first, ...rest] = msgs
+    set({ queuedMessages: rest })
+    return first
+  },
+  clearQueuedMessages: () => set({ queuedMessages: [] }),
+
+  // Global memory
+  globalMemory: loadGlobalMemory(),
+  addGlobalMemory: (entry) => {
+    const updated = [...get().globalMemory, entry]
+    set({ globalMemory: updated })
+    localStorage.setItem('acnoryx-global-memory', JSON.stringify(updated))
+  },
+  removeGlobalMemory: (id) => {
+    const updated = get().globalMemory.filter((e) => e.id !== id)
+    set({ globalMemory: updated })
+    localStorage.setItem('acnoryx-global-memory', JSON.stringify(updated))
+  },
+
+  // Sub-agent tasks
+  subAgentTasks: [],
+  addSubAgentTask: (task) => set({ subAgentTasks: [...get().subAgentTasks, task] }),
+  updateSubAgentTask: (id, updates) => set({
+    subAgentTasks: get().subAgentTasks.map((t) => t.id === id ? { ...t, ...updates } : t)
+  }),
+  clearSubAgentTasks: () => set({ subAgentTasks: [] })
 }))

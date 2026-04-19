@@ -24,6 +24,10 @@
   gap: var(--space-2);
 }
 
+.toolSupportBadge {
+  margin-top: 2px;
+}
+
 .permissionsGrid {
   display: flex;
   flex-direction: column;
@@ -40,4 +44,66 @@
   font-size: var(--font-size-sm);
   color: var(--color-text-secondary);
   line-height: 1.6;
+}
+
+/* Tool management */
+.toolsDesc {
+  margin-bottom: var(--space-2);
+}
+.toolCategory {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2) 0;
+}
+.toolCategoryLabel {
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-tertiary);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.toolsList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-left: var(--space-2);
+}
+.toolRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.toolDesc {
+  font-size: var(--font-size-2xs);
+  color: var(--color-text-tertiary);
+}
+
+/* Context window row */
+.contextWindowRow {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+.contextWindowRow > :first-child {
+  flex: 1;
+}
+.detectBtn {
+  height: 36px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-secondary);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  font-size: var(--font-size-md);
+  flex-shrink: 0;
+  transition: background 0.15s;
+}
+.detectBtn:hover:not(:disabled) {
+  background: var(--color-gray-100);
+}
+.detectBtn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }

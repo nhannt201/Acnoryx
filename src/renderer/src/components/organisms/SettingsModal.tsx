@@ -3,8 +3,8 @@ import { useTranslation } from 'react-i18next'
 import { Modal, Button, Select, Input, Toggle, Text } from '@/components/atoms'
 import { LanguageSelector } from '@/components/molecules'
 import { useAppStore } from '@/stores/appStore'
-import { fetchModels, getDefaultUrl } from '@/utils/api'
-import type { ModelInfo, WorkspacePermissions } from '@/types'
+import { fetchModels, getDefaultUrl, checkModelToolSupport, fetchModelContextWindow } from '@/utils/api'
+import type { ModelInfo, WorkspacePermissions, ToolConfig } from '@/types'
 import { DEFAULT_WORKSPACE_PERMISSIONS } from '@/types'
 import styles from './SettingsModal.module.css'
 
@@ -17,18 +17,33 @@ export function SettingsModal() {
   const workspacePermissions = useAppStore((s) => s.workspacePermissions)
   const setWorkspacePermissions = useAppStore((s) => s.setWorkspacePermissions)
   const resetWorkspacePermissions = useAppStore((s) => s.resetWorkspacePermissions)
-  const workspacePath = useAppStore((s) => s.workspacePath)
+  const activeConversationId = useAppStore((s) => s.activeConversationId)
+  const conversations = useAppStore((s) => s.conversations)
+  const workspacePath = conversations.find((c) => c.id === activeConversationId)?.workspacePath ?? null
+  const toolConfigs = useAppStore((s) => s.toolConfigs)
+  const setToolEnabled = useAppStore((s) => s.setToolEnabled)
+  const resetToolConfigs = useAppStore((s) => s.resetToolConfigs)
 
   const [baseUrl, setBaseUrl] = useState(providerConfig.baseUrl)
   const [model, setModel] = useState(providerConfig.model)
   const [models, setModels] = useState<ModelInfo[]>([])
   const [provider, setProvider] = useState(providerConfig.provider)
+  const [supportsTools, setSupportsTools] = useState(providerConfig.supportsTools ?? false)
+  const [checkingTools, setCheckingTools] = useState(false)
+  const [contextWindow, setContextWindow] = useState<number>(providerConfig.contextWindow ?? 32768)
+  const [detectedContextWindow, setDetectedContextWindow] = useState<number | null>(providerConfig.detectedContextWindow ?? null)
+  const [contextWindowError, setContextWindowError] = useState<string | null>(null)
+  const [detectingCtx, setDetectingCtx] = useState(false)
 
   useEffect(() => {
     if (settingsOpen) {
       setBaseUrl(providerConfig.baseUrl)
       setModel(providerConfig.model)
       setProvider(providerConfig.provider)
+      setSupportsTools(providerConfig.supportsTools ?? false)
+      setContextWindow(providerConfig.contextWindow ?? 32768)
+      setDetectedContextWindow(providerConfig.detectedContextWindow ?? null)
+      setContextWindowError(null)
       loadModels()
     }
   }, [settingsOpen])
@@ -38,8 +53,49 @@ export function SettingsModal() {
     setModels(result)
   }
 
+  const handleModelChange = async (modelName: string) => {
+    setModel(modelName)
+    setCheckingTools(true)
+    setDetectingCtx(true)
+    const [supported, detected] = await Promise.all([
+      checkModelToolSupport(baseUrl, provider, modelName),
+      fetchModelContextWindow(baseUrl, provider, modelName)
+    ])
+    setSupportsTools(supported)
+    setCheckingTools(false)
+    setDetectedContextWindow(detected)
+    setDetectingCtx(false)
+    if (detected) {
+      setContextWindow(detected)
+      setContextWindowError(null)
+    }
+  }
+
+  const handleDetectContextWindow = async () => {
+    if (!model) return
+    setDetectingCtx(true)
+    const detected = await fetchModelContextWindow(baseUrl, provider, model)
+    setDetectingCtx(false)
+    if (detected) {
+      setDetectedContextWindow(detected)
+      setContextWindow(detected)
+      setContextWindowError(null)
+    }
+  }
+
+  const handleContextWindowChange = (raw: string) => {
+    const v = parseInt(raw, 10)
+    if (isNaN(v) || v < 512) return
+    setContextWindow(v)
+    if (detectedContextWindow && v > detectedContextWindow) {
+      setContextWindowError(t('settings.contextWindowOverLimit', { max: detectedContextWindow.toLocaleString() }))
+    } else {
+      setContextWindowError(null)
+    }
+  }
+
   const handleSave = () => {
-    setProviderConfig({ provider, baseUrl, model })
+    setProviderConfig({ provider, baseUrl, model, supportsTools, contextWindow, detectedContextWindow: detectedContextWindow ?? undefined })
     setSettingsOpen(false)
   }
 
@@ -98,9 +154,51 @@ export function SettingsModal() {
               label={t('settings.model')}
               options={models.map((m) => ({ value: m.name, label: m.name }))}
               value={model}
-              onChange={(e) => setModel(e.target.value)}
+              onChange={(e) => handleModelChange(e.target.value)}
               placeholder={t('setup.selectModel')}
             />
+            <div className={styles.toolSupportBadge}>
+              {checkingTools ? (
+                <Text size="xs" color="tertiary">⏳ {t('settings.checkingTools')}</Text>
+              ) : model ? (
+                <Text size="xs" color={supportsTools ? 'success' : 'tertiary'}>
+                  {supportsTools ? '✓ ' + t('settings.toolsSupported') : '⚠ ' + t('settings.toolsNotSupported')}
+                </Text>
+              ) : null}
+            </div>
+          </div>
+
+          {/* Context window */}
+          <div className={styles.field}>
+            <div className={styles.contextWindowRow}>
+              <Input
+                label={t('settings.contextWindow')}
+                type="number"
+                value={contextWindow.toString()}
+                onChange={(e) => handleContextWindowChange(e.target.value)}
+              />
+              <button
+                className={styles.detectBtn}
+                onClick={handleDetectContextWindow}
+                disabled={!model || detectingCtx}
+                title={t('settings.autoDetect')}
+              >
+                {detectingCtx ? '⏳' : '⟳'}
+              </button>
+            </div>
+            {detectedContextWindow && (
+              <Text size="xs" color="tertiary">
+                {t('settings.contextWindowDetected', { n: detectedContextWindow.toLocaleString() })}
+              </Text>
+            )}
+            {contextWindowError && (
+              <Text size="xs" color="error">{contextWindowError}</Text>
+            )}
+            {detectedContextWindow && contextWindow !== detectedContextWindow && !contextWindowError && (
+              <Button variant="ghost" size="sm" onClick={() => { setContextWindow(detectedContextWindow); setContextWindowError(null) }}>
+                {t('settings.resetContextWindow')}
+              </Button>
+            )}
           </div>
         </section>
 
@@ -147,6 +245,38 @@ export function SettingsModal() {
           </div>
           <Button variant="ghost" size="sm" onClick={resetWorkspacePermissions}>
             {t('settings.resetPermissions')}
+          </Button>
+        </section>
+
+        <section className={styles.section}>
+          <h3 className={styles.sectionTitle}>{t('settings.tools')}</h3>
+          <Text size="xs" color="tertiary" className={styles.toolsDesc}>
+            {t('settings.toolsDesc')}
+          </Text>
+          {(['file', 'terminal', 'git', 'browser', 'memory', 'planning', 'search'] as const).map((category) => {
+            const categoryTools = toolConfigs.filter((tc: ToolConfig) => tc.category === category)
+            if (categoryTools.length === 0) return null
+            return (
+              <div key={category} className={styles.toolCategory}>
+                <span className={styles.toolCategoryLabel}>{category}</span>
+                <div className={styles.toolsList}>
+                  {categoryTools.map((tool: ToolConfig) => (
+                    <div key={tool.name} className={styles.toolRow}>
+                      <Toggle
+                        checked={tool.enabled}
+                        onChange={() => setToolEnabled(tool.name, !tool.enabled)}
+                        label={tool.label}
+                        toggleSize="sm"
+                      />
+                      <span className={styles.toolDesc}>{tool.description}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )
+          })}
+          <Button variant="ghost" size="sm" onClick={resetToolConfigs}>
+            {t('settings.resetTools')}
           </Button>
         </section>
 

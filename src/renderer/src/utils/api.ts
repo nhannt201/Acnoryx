@@ -51,19 +51,118 @@ export async function fetchModels(baseUrl: string, provider: 'ollama' | 'lmstudi
   }
 }
 
+/**
+ * Check if a model supports tool/function calling.
+ * For Ollama: uses /api/show to check capabilities array.
+ * For LM Studio: assumes no native tool support (uses prompt-based).
+ */
+export async function checkModelToolSupport(baseUrl: string, provider: 'ollama' | 'lmstudio', model: string): Promise<boolean> {
+  if (!model) return false
+  const url = baseUrl.replace(/\/+$/, '')
+
+  if (provider === 'ollama') {
+    try {
+      const res = await fetch(`${url}/api/show`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model }),
+        signal: AbortSignal.timeout(5000)
+      })
+      if (!res.ok) return false
+      const data = await res.json()
+      const capabilities: string[] = data.capabilities || []
+      return capabilities.includes('tools')
+    } catch {
+      return false
+    }
+  }
+
+  // LM Studio: no standard way to check, default to false
+  return false
+}
+
+/**
+ * Detect the context window size supported by the model.
+ * For Ollama: reads num_ctx from modelfile parameters, then model_info context_length.
+ * For LM Studio: returns null (not available in standard API).
+ */
+export async function fetchModelContextWindow(
+  baseUrl: string,
+  provider: 'ollama' | 'lmstudio',
+  model: string
+): Promise<number | null> {
+  if (!model) return null
+  const url = baseUrl.replace(/\/+$/, '')
+
+  if (provider === 'ollama') {
+    try {
+      const res = await fetch(`${url}/api/show`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model }),
+        signal: AbortSignal.timeout(5000)
+      })
+      if (!res.ok) return null
+      const data = await res.json()
+
+      // Check explicit num_ctx override in modelfile parameters
+      const params: string = data.parameters || ''
+      const numCtxMatch = params.match(/num_ctx\s+(\d+)/i)
+      if (numCtxMatch) return parseInt(numCtxMatch[1], 10)
+
+      // Fall back to model_info native context length
+      const info = data.model_info || {}
+      const ctxLen =
+        info['general.context_length'] ??
+        info['llama.context_length'] ??
+        info['gemma.context_length'] ??
+        info['qwen2.context_length'] ??
+        info['phi3.context_length'] ??
+        null
+      if (ctxLen) return Number(ctxLen)
+
+      return null
+    } catch {
+      return null
+    }
+  }
+
+  // LM Studio: try extended model info
+  try {
+    const res = await fetch(`${url}/v1/models/${encodeURIComponent(model)}`, {
+      signal: AbortSignal.timeout(3000)
+    })
+    if (!res.ok) return null
+    const data = await res.json()
+    if (data.context_length) return Number(data.context_length)
+    return null
+  } catch {
+    return null
+  }
+}
+
 export async function sendChatMessage(
   baseUrl: string,
   provider: 'ollama' | 'lmstudio',
   model: string,
   messages: { role: string; content: string }[],
   onChunk: (text: string, thinking?: string) => void,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  options?: { tools?: any[]; onToolCalls?: (calls: { name: string; arguments: Record<string, unknown> }[]) => void; contextWindow?: number }
 ): Promise<void> {
   if (provider === 'ollama') {
+    const body: Record<string, unknown> = { model, messages, stream: true }
+    if (options?.contextWindow) {
+      body.options = { num_ctx: options.contextWindow }
+    }
+    if (options?.tools && options.tools.length > 0) {
+      body.tools = options.tools
+    }
+
     const res = await fetch(`${baseUrl}/api/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model, messages, stream: true }),
+      body: JSON.stringify(body),
       signal
     })
 
@@ -87,18 +186,37 @@ export async function sendChatMessage(
         if (!line.trim()) continue
         try {
           const json = JSON.parse(line)
+          // Handle thinking content (qwen3, deepseek-r1, etc.)
+          if (json.message?.thinking) {
+            onChunk('', json.message.thinking)
+          }
           if (json.message?.content) {
             onChunk(json.message.content)
+          }
+          // Handle native tool calls from Ollama
+          if (json.message?.tool_calls && options?.onToolCalls) {
+            const calls = json.message.tool_calls.map((tc: any) => ({
+              name: tc.function?.name || '',
+              arguments: typeof tc.function?.arguments === 'string'
+                ? JSON.parse(tc.function.arguments)
+                : (tc.function?.arguments || {})
+            }))
+            options.onToolCalls(calls)
           }
         } catch { /* skip malformed */ }
       }
     }
   } else {
     // LM Studio (OpenAI-compatible)
+    const body: Record<string, unknown> = { model, messages, stream: true }
+    if (options?.tools && options.tools.length > 0) {
+      body.tools = options.tools
+    }
+
     const res = await fetch(`${baseUrl}/v1/chat/completions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model, messages, stream: true }),
+      body: JSON.stringify(body),
       signal
     })
 
@@ -125,10 +243,79 @@ export async function sendChatMessage(
         if (data === '[DONE]') return
         try {
           const json = JSON.parse(data)
-          const delta = json.choices?.[0]?.delta?.content
-          if (delta) onChunk(delta)
+          const delta = json.choices?.[0]?.delta
+          if (delta?.content) onChunk(delta.content)
+          // Handle native tool calls from OpenAI-compatible API
+          if (delta?.tool_calls && options?.onToolCalls) {
+            const calls = delta.tool_calls.map((tc: any) => ({
+              name: tc.function?.name || '',
+              arguments: typeof tc.function?.arguments === 'string'
+                ? JSON.parse(tc.function.arguments)
+                : (tc.function?.arguments || {})
+            }))
+            options.onToolCalls(calls)
+          }
         } catch { /* skip */ }
       }
     }
+  }
+}
+
+/**
+ * Send a non-streaming LLM request and get the full response text.
+ * Used for sub-agent tasks like title generation, search queries, summarization.
+ */
+export async function sendLLMRequest(
+  baseUrl: string,
+  provider: 'ollama' | 'lmstudio',
+  model: string,
+  messages: { role: string; content: string }[],
+  signal?: AbortSignal
+): Promise<string> {
+  const url = baseUrl.replace(/\/+$/, '')
+
+  if (provider === 'ollama') {
+    const res = await fetch(`${url}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model, messages, stream: false }),
+      signal
+    })
+    if (!res.ok) throw new Error(`Ollama error: ${res.status}`)
+    const data = await res.json()
+    return data.message?.content || ''
+  } else {
+    const res = await fetch(`${url}/v1/chat/completions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model, messages, stream: false }),
+      signal
+    })
+    if (!res.ok) throw new Error(`LM Studio error: ${res.status}`)
+    const data = await res.json()
+    return data.choices?.[0]?.message?.content || ''
+  }
+}
+
+/**
+ * Generate a short title for a conversation based on the first user message.
+ * Runs as a separate LLM request (not part of the chat session).
+ */
+export async function generateChatTitle(
+  baseUrl: string,
+  provider: 'ollama' | 'lmstudio',
+  model: string,
+  userMessage: string
+): Promise<string> {
+  const prompt = `Generate a very short title (3-6 words, no quotes) for a conversation that starts with this message. Reply with ONLY the title, nothing else.\n\nMessage: "${userMessage.slice(0, 200)}"`
+
+  try {
+    const title = await sendLLMRequest(baseUrl, provider, model, [
+      { role: 'system', content: 'You are a title generator. Respond with only a short title, no quotes or extra text.' },
+      { role: 'user', content: prompt }
+    ], AbortSignal.timeout(15000))
+    return title.replace(/^["']|["']$/g, '').trim().slice(0, 60) || 'New Chat'
+  } catch {
+    return 'New Chat'
   }
 }

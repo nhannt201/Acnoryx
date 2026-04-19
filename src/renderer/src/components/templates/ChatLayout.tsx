@@ -1,11 +1,13 @@
 import { useEffect } from 'react'
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels'
 import { Sidebar, ChatPanel, BrowserPanel, SettingsModal } from '@/components/organisms'
+import { RightSidebar } from '@/components/organisms/RightSidebar'
 import { useAppStore } from '@/stores/appStore'
 import styles from './ChatLayout.module.css'
 
 export function ChatLayout() {
   const browserVisible = useAppStore((s) => s.browserVisible)
+  const rightSidebarVisible = useAppStore((s) => s.rightSidebarVisible)
   const initFirstConversation = useAppStore((s) => s.initFirstConversation)
 
   useEffect(() => {
@@ -18,14 +20,14 @@ export function ChatLayout() {
       <div className={styles.main}>
         <div className={styles.titlebarPad} />
         <PanelGroup direction="horizontal" className={styles.panels}>
-          <Panel defaultSize={browserVisible ? 50 : 100} minSize={30}>
+          <Panel defaultSize={rightSidebarVisible ? 60 : 100} minSize={30}>
             <ChatPanel />
           </Panel>
-          {browserVisible && (
+          {rightSidebarVisible && (
             <>
               <PanelResizeHandle className={styles.resizeHandle} />
-              <Panel defaultSize={50} minSize={20}>
-                <BrowserPanel />
+              <Panel defaultSize={40} minSize={20}>
+                <RightSidebar />
               </Panel>
             </>
           )}

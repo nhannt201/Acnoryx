@@ -4,7 +4,7 @@ import { Server, CheckCircle, XCircle, Loader } from 'lucide-react'
 import { Button, Input, Select } from '@/components/atoms'
 import { ProviderCard } from '@/components/molecules'
 import { useAppStore } from '@/stores/appStore'
-import { checkProvider, fetchModels, getDefaultUrl } from '@/utils/api'
+import { checkProvider, fetchModels, getDefaultUrl, checkModelToolSupport, fetchModelContextWindow } from '@/utils/api'
 import type { ModelInfo, Provider } from '@/types'
 import styles from './ProviderSetup.module.css'
 
@@ -138,11 +138,18 @@ export function ProviderSetup() {
     }
   }
 
-  const handleStart = () => {
+  const handleStart = async () => {
+    const [supportsTools, detectedContextWindow] = await Promise.all([
+      checkModelToolSupport(baseUrl, selectedProvider, selectedModel),
+      fetchModelContextWindow(baseUrl, selectedProvider, selectedModel)
+    ])
     setProviderConfig({
       provider: selectedProvider,
       baseUrl,
-      model: selectedModel
+      model: selectedModel,
+      supportsTools,
+      contextWindow: detectedContextWindow ?? 32768,
+      detectedContextWindow: detectedContextWindow ?? undefined
     })
     localStorage.setItem('acnoryx-setup-done', 'true')
     setScreen('chat')

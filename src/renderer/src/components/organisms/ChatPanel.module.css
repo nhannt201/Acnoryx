@@ -10,13 +10,45 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-2) var(--space-4);
+  padding: var(--space-1-5) var(--space-4);
   border-bottom: 1px solid var(--color-border-light);
   font-size: var(--font-size-xs);
 }
 
 .contextLabel {
   color: var(--color-text-tertiary);
+  font-weight: var(--font-weight-medium);
+  flex-shrink: 0;
+}
+
+.tokenBar {
+  flex: 1;
+  max-width: 120px;
+  height: 4px;
+  background: var(--color-gray-200);
+  border-radius: var(--radius-full);
+  overflow: hidden;
+}
+
+.tokenFill {
+  height: 100%;
+  background: var(--color-primary);
+  border-radius: var(--radius-full);
+  transition: width 0.3s ease;
+}
+
+.tokenWarning {
+  background: var(--color-warning);
+}
+
+.tokenText {
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-2xs);
+  white-space: nowrap;
+}
+
+.tokenTextWarn {
+  color: var(--color-warning);
   font-weight: var(--font-weight-medium);
 }
 
@@ -69,4 +101,329 @@
   background: var(--color-error-light);
   border-radius: var(--radius-md);
   color: var(--color-error);
+}
+
+/* Compact button */
+.compactBtn {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 2px 6px;
+  border: none;
+  background: var(--color-gray-100);
+  border-radius: var(--radius-sm);
+  font-size: var(--font-size-2xs);
+  color: var(--color-text-tertiary);
+  cursor: pointer;
+  margin-left: auto;
+  transition: background 0.15s;
+}
+.compactBtn:hover {
+  background: var(--color-gray-200);
+  color: var(--color-text-secondary);
+}
+
+/* Conversation type selector */
+.typeSelector {
+  display: flex;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  background: var(--color-gray-50);
+  border-radius: var(--radius-lg);
+}
+.typeBtn {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: transparent;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-tertiary);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.typeBtn:hover {
+  background: var(--color-bg);
+  color: var(--color-text-secondary);
+}
+.typeBtnActive {
+  background: var(--color-bg);
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+  font-weight: var(--font-weight-medium);
+  box-shadow: var(--shadow-sm);
+}
+
+/* Workspace indicator */
+.workspaceIndicator {
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-gray-50);
+  border-radius: var(--radius-md);
+  margin-top: var(--space-2);
+}
+
+/* Agent steps panel */
+.stepsPanel {
+  border-bottom: 1px solid var(--color-border-light);
+  background: var(--color-gray-50);
+}
+.stepsToggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  width: 100%;
+  padding: var(--space-1-5) var(--space-4);
+  border: none;
+  background: none;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+.stepsToggle:hover {
+  background: var(--color-gray-100);
+}
+.rotated {
+  transform: rotate(-90deg);
+}
+.stepsList {
+  padding: 0 var(--space-4) var(--space-2);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 200px;
+  overflow-y: auto;
+}
+.stepItem {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-sm);
+  font-size: var(--font-size-2xs);
+}
+.stepItemActive {
+  background: var(--color-primary-light, rgba(99, 102, 241, 0.08));
+  border-left: 2px solid var(--color-primary);
+  padding-left: calc(var(--space-2) - 2px);
+}
+.stepHeader {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+}
+.step_running {
+  color: var(--color-primary);
+}
+.step_done {
+  color: var(--color-success);
+}
+.step_error {
+  color: var(--color-error);
+}
+.stepRunning {
+  animation: pulse 1s infinite;
+}
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+.stepLabel {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.stepDetail {
+  color: var(--color-text-tertiary);
+  font-size: 10px;
+  max-width: 150px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.subTaskToggle {
+  background: none;
+  border: none;
+  padding: 2px;
+  cursor: pointer;
+  color: var(--color-text-tertiary);
+  display: flex;
+  align-items: center;
+}
+.subTasksList {
+  padding-left: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.subTaskItem {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: 10px;
+  padding: 1px var(--space-1);
+}
+.subTaskLabel {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.subTaskThinking {
+  padding-left: var(--space-3);
+  color: var(--color-text-tertiary);
+  font-size: 9px;
+}
+.subTaskThinking summary {
+  cursor: pointer;
+  user-select: none;
+}
+.subTaskThinking pre {
+  margin: 2px 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 80px;
+  overflow-y: auto;
+}
+.subTaskResult {
+  padding-left: var(--space-3);
+  color: var(--color-text-secondary);
+  font-size: 9px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Screenshot display */
+.screenshotRow {
+  display: flex;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-4);
+  flex-wrap: wrap;
+}
+.screenshotThumb {
+  position: relative;
+  width: 80px;
+  height: 60px;
+  border: 1px solid var(--color-border-light);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  cursor: pointer;
+  background: none;
+  padding: 0;
+  transition: transform 0.15s, box-shadow 0.15s;
+}
+.screenshotThumb:hover {
+  transform: scale(1.05);
+  box-shadow: var(--shadow-md);
+}
+.screenshotThumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.screenshotIcon {
+  position: absolute;
+  bottom: 2px;
+  right: 2px;
+  color: white;
+  background: rgba(0,0,0,0.5);
+  border-radius: 2px;
+  padding: 1px;
+}
+
+/* Screenshot modal */
+.screenshotModalOverlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.7);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 9999;
+  padding: var(--space-4);
+}
+.screenshotModalContent {
+  background: var(--color-bg);
+  border-radius: var(--radius-lg);
+  max-width: 90vw;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: var(--shadow-xl);
+}
+.screenshotModalHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--color-border-light);
+}
+.screenshotModalActions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.downloadBtn {
+  font-size: var(--font-size-xs);
+  color: var(--color-primary);
+  text-decoration: none;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  transition: background 0.15s;
+}
+.downloadBtn:hover {
+  background: var(--color-primary-light);
+}
+.closeModalBtn {
+  border: none;
+  background: none;
+  cursor: pointer;
+  color: var(--color-text-tertiary);
+  padding: var(--space-1);
+  border-radius: var(--radius-sm);
+}
+.closeModalBtn:hover {
+  background: var(--color-gray-100);
+}
+.screenshotFull {
+  max-width: 100%;
+  max-height: calc(90vh - 60px);
+  object-fit: contain;
+}
+
+/* Queued messages */
+.queuedSection {
+  padding: var(--space-2) var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.queuedMessage {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-gray-50);
+  border: 1px dashed var(--color-border-light);
+  border-radius: var(--radius-md);
+  opacity: 0.6;
+  font-size: var(--font-size-xs);
+}
+.queuedLabel {
+  color: var(--color-primary);
+  font-weight: var(--font-weight-medium);
+  font-size: var(--font-size-2xs);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.queuedContent {
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1;
 }

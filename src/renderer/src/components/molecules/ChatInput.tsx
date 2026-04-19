@@ -1,7 +1,8 @@
 import { useState, useRef, useCallback } from 'react'
-import { Send, Square, Paperclip, X, FileText, Image as ImageIcon } from 'lucide-react'
+import { Send, Square, Paperclip, X, FileText, Image as ImageIcon, FolderOpen, ShieldCheck, ShieldAlert, ArrowUp, CirclePause, ListPlus } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { IconButton } from '@/components/atoms'
+import { useAppStore } from '@/stores/appStore'
 import type { FileAttachment } from '@/types'
 import styles from './ChatInput.module.css'
 
@@ -49,8 +50,8 @@ export function ChatInput({ onSend, onStop, isStreaming, disabled }: ChatInputPr
   }, [value, attachments, disabled, onSend])
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    // Shift+Enter or Ctrl+Enter to send, Enter for newline
-    if ((e.key === 'Enter' && (e.shiftKey || e.ctrlKey)) && !e.metaKey) {
+    // Enter to send, Shift+Enter for newline
+    if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
       e.preventDefault()
       handleSend()
     }
@@ -98,6 +99,28 @@ export function ChatInput({ onSend, onStop, isStreaming, disabled }: ChatInputPr
 
   const isImage = (type: string) => type.startsWith('image/')
 
+  const activeConversationId = useAppStore((s) => s.activeConversationId)
+  const conversations = useAppStore((s) => s.conversations)
+  const updateConversation = useAppStore((s) => s.updateConversation)
+  const executionMode = useAppStore((s) => s.executionMode)
+  const setExecutionMode = useAppStore((s) => s.setExecutionMode)
+
+  // Workspace is stored per-conversation
+  const workspacePath = conversations.find((c) => c.id === activeConversationId)?.workspacePath ?? null
+
+  const handleSelectFolder = async () => {
+    if (!activeConversationId) return
+    try {
+      const result = await (window as Window & typeof globalThis).api?.selectFolder?.()
+      if (result) updateConversation(activeConversationId, { workspacePath: result })
+    } catch {
+      const path = prompt(t('chat.enterWorkspacePath'))
+      if (path) updateConversation(activeConversationId, { workspacePath: path })
+    }
+  }
+
+  const folderName = workspacePath ? workspacePath.split(/[\\/]/).pop() : null
+
   return (
     <div className={styles.container}>
       {attachments.length > 0 && (
@@ -126,21 +149,6 @@ export function ChatInput({ onSend, onStop, isStreaming, disabled }: ChatInputPr
       )}
 
       <div className={styles.inputRow}>
-        <IconButton
-          icon={<Paperclip />}
-          size="sm"
-          tooltip={t('chat.attach')}
-          onClick={() => fileInputRef.current?.click()}
-          disabled={disabled}
-        />
-        <input
-          ref={fileInputRef}
-          type="file"
-          multiple
-          accept={ACCEPTED_EXTENSIONS}
-          className={styles.hiddenInput}
-          onChange={handleFileSelect}
-        />
         <div className={styles.textareaWrapper}>
           <textarea
             ref={textareaRef}
@@ -154,27 +162,72 @@ export function ChatInput({ onSend, onStop, isStreaming, disabled }: ChatInputPr
             disabled={disabled}
           />
         </div>
-        {isStreaming ? (
-          <IconButton
-            icon={<Square />}
-            onClick={onStop}
-            tooltip={t('chat.stop')}
-            variant="filled"
-            size="sm"
-          />
-        ) : (
-          <button
-            className={`${styles.sendBtn} ${(!value.trim() && attachments.length === 0) || disabled ? styles.sendDisabled : ''}`}
-            onClick={handleSend}
-            disabled={(!value.trim() && attachments.length === 0) || disabled}
-            title={t('chat.send')}
-          >
-            <Send size={16} />
-          </button>
-        )}
+        <div className={styles.sendActions}>
+          {isStreaming ? (
+            <>
+              {value.trim() && (
+                <button
+                  className={styles.queueBtn}
+                  onClick={handleSend}
+                  title={t('chat.sendQueue')}
+                >
+                  <ListPlus size={15} />
+                </button>
+              )}
+              <button
+                className={styles.stopBtn}
+                onClick={onStop}
+                title={t('chat.stop')}
+              >
+                <CirclePause size={18} />
+              </button>
+            </>
+          ) : (
+            <button
+              className={`${styles.sendBtn} ${(!value.trim() && attachments.length === 0) || disabled ? styles.sendDisabled : ''}`}
+              onClick={handleSend}
+              disabled={(!value.trim() && attachments.length === 0) || disabled}
+              title={t('chat.send')}
+            >
+              <ArrowUp size={18} strokeWidth={2.5} />
+            </button>
+          )}
+        </div>
       </div>
-      <div className={styles.hint}>
-        <span>{t('chat.sendHint')}</span>
+
+      <div className={styles.toolbar}>
+        <div className={styles.toolbarLeft}>
+          <IconButton
+            icon={<Paperclip />}
+            size="xs"
+            tooltip={t('chat.attach')}
+            onClick={() => fileInputRef.current?.click()}
+            disabled={disabled}
+          />
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            accept={ACCEPTED_EXTENSIONS}
+            className={styles.hiddenInput}
+            onChange={handleFileSelect}
+          />
+          <button className={styles.workspaceBtn} onClick={handleSelectFolder} title={t('chat.selectWorkspace')}>
+            <FolderOpen size={13} />
+            <span>{folderName || t('chat.noWorkspace')}</span>
+          </button>
+        </div>
+        <div className={styles.toolbarRight}>
+          <button
+            className={`${styles.modeBtn} ${executionMode === 'auto' ? styles.modeAuto : styles.modeAsk}`}
+            onClick={() => setExecutionMode(executionMode === 'auto' ? 'ask' : 'auto')}
+            title={executionMode === 'auto' ? t('chat.modeAuto') : t('chat.modeAsk')}
+          >
+            {executionMode === 'auto' ? <ShieldAlert size={13} /> : <ShieldCheck size={13} />}
+            <span>{executionMode === 'auto' ? t('chat.modeAutoShort') : t('chat.modeAskShort')}</span>
+          </button>
+          <span className={styles.hint}>{t('chat.sendHint')}</span>
+        </div>
       </div>
     </div>
   )

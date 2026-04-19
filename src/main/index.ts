@@ -1,6 +1,8 @@
-import { app, shell, BrowserWindow, ipcMain } from 'electron'
+import { app, shell, BrowserWindow, ipcMain, dialog } from 'electron'
 import { join } from 'path'
+import { mkdirSync } from 'fs'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
+import { registerToolHandlers } from './toolHandlers'
 
 function createWindow(): void {
   const mainWindow = new BrowserWindow({
@@ -56,6 +58,22 @@ function createWindow(): void {
   mainWindow.on('unmaximize', () => {
     mainWindow.webContents.send('window:maximized-changed', false)
   })
+
+  // Dialog handlers
+  ipcMain.handle('dialog:selectFolder', async () => {
+    const result = await dialog.showOpenDialog(mainWindow, {
+      properties: ['openDirectory']
+    })
+    if (result.canceled || result.filePaths.length === 0) return null
+    return result.filePaths[0]
+  })
+
+  // Get/create a per-conversation workspace under ~/.acnoryx/workspaces/<convId>
+  ipcMain.handle('app:ensureConversationWorkspace', (_, convId: string) => {
+    const base = join(app.getPath('home'), '.acnoryx', 'workspaces', convId)
+    mkdirSync(base, { recursive: true })
+    return base
+  })
 }
 
 app.whenReady().then(() => {
@@ -65,6 +83,7 @@ app.whenReady().then(() => {
     optimizer.watchWindowShortcuts(window)
   })
 
+  registerToolHandlers()
   createWindow()
 
   app.on('activate', () => {

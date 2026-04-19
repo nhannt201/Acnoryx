@@ -8,11 +8,45 @@ interface WindowAPI {
   onMaximizedChanged: (callback: (maximized: boolean) => void) => void
 }
 
+interface ToolsAPI {
+  readFile: (workspace: string | null, path: string) => Promise<string>
+  writeFile: (workspace: string | null, path: string, content: string) => Promise<string>
+  updateFile: (workspace: string | null, path: string, oldContent: string, newContent: string) => Promise<string>
+  deleteFile: (workspace: string | null, path: string) => Promise<string>
+  listDirectory: (workspace: string | null, path: string) => Promise<string>
+  searchFiles: (workspace: string | null, query: string, path: string) => Promise<string>
+  runCommand: (workspace: string | null, command: string, cwd?: string) => Promise<string>
+  saveMemory: (workspace: string | null, key: string, value: string) => Promise<string>
+  readMemory: (workspace: string | null, key?: string) => Promise<string>
+  logAttempt: (workspace: string | null, task: string, approach: string, error: string, lesson: string) => Promise<string>
+  gitCommit: (workspace: string | null, message: string) => Promise<string>
+  gitRevert: (workspace: string | null, commit?: string) => Promise<string>
+  checkGit: () => Promise<boolean>
+  initWorkspace: (workspace: string, sourcePath?: string) => Promise<string>
+  resetWorkspace: (workspace: string) => Promise<string>
+  exportWorkspace: (workspace: string, targetPath: string) => Promise<string>
+  browserNavigate: (url: string) => Promise<string>
+  browserScreenshot: (fullPage: boolean) => Promise<string>
+  browserClick: (selector?: string, x?: number, y?: number) => Promise<string>
+  browserType: (selector: string | undefined, text: string, submit: boolean) => Promise<string>
+  browserExtract: (selector: string, attribute?: string) => Promise<string>
+  browserDom: (selector?: string) => Promise<string>
+  browserNewTab: (url: string) => Promise<string>
+  browserCloseTab: (tabId?: string) => Promise<string>
+  browserCrop: (x: number, y: number, width: number, height: number) => Promise<string>
+  webSearch: (query: string, engine: string, numResults: number) => Promise<string>
+  webScrape: (url: string, maxLength: number) => Promise<string>
+}
+
 declare global {
   interface Window {
     electron: ElectronAPI
     api: {
       window: WindowAPI
+      selectFolder: () => Promise<string | null>
+      getDefaultWorkspace: () => Promise<string>
+      ensureConversationWorkspace: (convId: string) => Promise<string>
+      tools: ToolsAPI
     }
   }
 }
