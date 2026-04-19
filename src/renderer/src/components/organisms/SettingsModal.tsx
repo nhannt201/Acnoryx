@@ -20,6 +20,8 @@ export function SettingsModal() {
   const toolConfigs = useAppStore((s) => s.toolConfigs)
   const setToolEnabled = useAppStore((s) => s.setToolEnabled)
   const resetToolConfigs = useAppStore((s) => s.resetToolConfigs)
+  const customRootDir = useAppStore((s) => s.customRootDir)
+  const setCustomRootDir = useAppStore((s) => s.setCustomRootDir)
 
   const [rootDir, setRootDir] = useState<string | null>(null)
 
@@ -44,9 +46,25 @@ export function SettingsModal() {
       setDetectedContextWindow(providerConfig.detectedContextWindow ?? null)
       setContextWindowError(null)
       loadModels()
-      ;(window as any).api?.getRootDir?.().then((dir: string) => setRootDir(dir)).catch(() => {})
+      if (customRootDir) {
+        setRootDir(customRootDir)
+      } else {
+        ;(window as any).api?.getRootDir?.().then((dir: string) => setRootDir(dir)).catch(() => {})
+      }
     }
-  }, [settingsOpen])
+  }, [settingsOpen, customRootDir])
+
+  const handleChangeRootDir = async () => {
+    try {
+      const dir = await (window as any).api?.selectRootDir?.()
+      if (dir) {
+        setCustomRootDir(dir)
+        setRootDir(dir)
+      }
+    } catch {
+      // ignore
+    }
+  }
 
   const loadModels = async () => {
     const result = await fetchModels(providerConfig.baseUrl, providerConfig.provider)
@@ -212,6 +230,11 @@ export function SettingsModal() {
             <Text size="xs" color="tertiary" style={{ marginTop: 4 }}>
               {t('settings.rootDirWorkspaces')} <code>workspaces/&lt;chat-id&gt;/</code>
             </Text>
+            <div style={{ marginTop: 8 }}>
+              <Button variant="ghost" onClick={handleChangeRootDir}>
+                {t('changeRootDir', { defaultValue: 'Đổi thư mục gốc' })}
+              </Button>
+            </div>
           </div>
           <div className={styles.permissionsGrid}>
             <div className={styles.permissionRow}>
@@ -247,7 +270,7 @@ export function SettingsModal() {
               />
             </div>
           </div>
-          <Button variant="ghost" size="sm" onClick={resetWorkspacePermissions}>
+          <Button variant="outline" size="sm" onClick={resetWorkspacePermissions}>
             {t('settings.resetPermissions')}
           </Button>
         </section>
@@ -279,7 +302,7 @@ export function SettingsModal() {
               </div>
             )
           })}
-          <Button variant="ghost" size="sm" onClick={resetToolConfigs}>
+          <Button variant="outline" size="sm" onClick={resetToolConfigs}>
             {t('settings.resetTools')}
           </Button>
         </section>

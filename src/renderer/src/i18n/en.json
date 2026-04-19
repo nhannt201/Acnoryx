@@ -172,5 +172,8 @@
   "languages": {
     "en": "English",
     "vi": "Tiếng Việt"
-  }
+  },
+  "attachFolder": "Attach folder",
+  "openWorkspaceFolder": "Open workspace folder",
+  "changeRootDir": "Change root folder"
 }

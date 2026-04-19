@@ -12,8 +12,11 @@ const api = {
     }
   },
   selectFolder: () => ipcRenderer.invoke('dialog:selectFolder'),
+  openFolder: (folderPath: string) => ipcRenderer.invoke('app:openFolder', folderPath),
+  selectRootDir: () => ipcRenderer.invoke('app:selectRootDir'),
+  selectFolderFiles: () => ipcRenderer.invoke('app:selectFolderFiles'),
   getDefaultWorkspace: () => ipcRenderer.invoke('app:getDefaultWorkspace'),
-  ensureConversationWorkspace: (convId: string) => ipcRenderer.invoke('app:ensureConversationWorkspace', convId),
+  ensureConversationWorkspace: (convId: string, customRoot?: string | null) => ipcRenderer.invoke('app:ensureConversationWorkspace', convId, customRoot),
   getRootDir: () => ipcRenderer.invoke('app:getRootDir'),
   tools: {
     readFile: (workspace: string | null, path: string) =>

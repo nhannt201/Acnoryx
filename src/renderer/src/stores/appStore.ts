@@ -112,6 +112,10 @@ interface AppState {
   addSubAgentTask: (task: SubAgentTask) => void
   updateSubAgentTask: (id: string, updates: Partial<SubAgentTask>) => void
   clearSubAgentTasks: () => void
+
+  // Custom root directory (overrides ~/.acnoryx)
+  customRootDir: string | null
+  setCustomRootDir: (dir: string | null) => void
 }
 
 const loadConversations = (): Conversation[] => {
@@ -408,5 +412,12 @@ export const useAppStore = create<AppState>((set, get) => ({
   updateSubAgentTask: (id, updates) => set({
     subAgentTasks: get().subAgentTasks.map((t) => t.id === id ? { ...t, ...updates } : t)
   }),
-  clearSubAgentTasks: () => set({ subAgentTasks: [] })
+  clearSubAgentTasks: () => set({ subAgentTasks: [] }),
+
+  // Custom root directory
+  customRootDir: (() => { try { return localStorage.getItem('acnoryx-root-dir') } catch { return null } })(),
+  setCustomRootDir: (dir) => {
+    try { if (dir) localStorage.setItem('acnoryx-root-dir', dir); else localStorage.removeItem('acnoryx-root-dir') } catch { /* ignore */ }
+    set({ customRootDir: dir })
+  }
 }))

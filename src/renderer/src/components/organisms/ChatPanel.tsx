@@ -96,6 +96,7 @@ export function ChatPanel() {
   const setBrowserVisible = useAppStore((s) => s.setBrowserVisible)
   const addBrowserTab = useAppStore((s) => s.addBrowserTab)
   const closeBrowserTab = useAppStore((s) => s.closeBrowserTab)
+  const customRootDir = useAppStore((s) => s.customRootDir)
 
   const [thinkingContent, setThinkingContent] = useState('')
   const [thinkingDuration, setThinkingDuration] = useState(0)
@@ -130,10 +131,10 @@ export function ChatPanel() {
   useEffect(() => {
     if (!activeConversationId) return
     if (activeConversation?.workspacePath) return
-    ;(window as any).api?.ensureConversationWorkspace?.(activeConversationId).then((path: string) => {
+    ;(window as any).api?.ensureConversationWorkspace?.(activeConversationId, customRootDir).then((path: string) => {
       updateConversation(activeConversationId, { workspacePath: path })
     })
-  }, [activeConversationId]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [activeConversationId, customRootDir]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Handle plan creation/update events from tool executor
   useEffect(() => {
@@ -290,6 +291,9 @@ export function ChatPanel() {
       updatedAt: Date.now()
     })
 
+    // --- Auto-rename on first message (fire-and-forget, parallel with agent) ---
+    // Moved to after first reply — see below in the agent loop final message section
+
     // --- LLM-based mode detection ---
     // Run in parallel with early setup (non-blocking), then apply before agent loop starts
     const modeDetectionPromise = detectConversationMode(
@@ -309,7 +313,7 @@ export function ChatPanel() {
     let effectiveWorkspace = workspacePath
     if (!effectiveWorkspace) {
       try {
-        effectiveWorkspace = await (window as any).api?.ensureConversationWorkspace?.(activeConversationId) ?? null
+        effectiveWorkspace = await (window as any).api?.ensureConversationWorkspace?.(activeConversationId, customRootDir) ?? null
         if (effectiveWorkspace) updateConversation(activeConversationId, { workspacePath: effectiveWorkspace })
       } catch { /* proceed without workspace — safePath will surface the error per-tool */ }
     }
@@ -500,6 +504,24 @@ export function ChatPanel() {
         updatedAt: Date.now()
       })
       updateAgentStep(stepId, { status: 'done' })
+
+      // Auto-rename after the FIRST assistant reply using the user's first message as seed
+      if (iteration === 1) {
+        const convForRename = useAppStore.getState().conversations.find((c) => c.id === activeConversationId)
+        const firstUserMsg = currentMessages.find((m) => m.role === 'user')
+        if (convForRename && firstUserMsg && convForRename.title.startsWith(t('chat.newChat')) && providerConfig.model) {
+          const lang = i18n.language === 'vi' ? 'Vietnamese' : 'English'
+          generateChatTitle(
+            providerConfig.baseUrl, providerConfig.provider, providerConfig.model,
+            firstUserMsg.content, lang
+          ).then((title) => {
+            const trimmed = title?.replace(/^["']+|["']+$/g, '').trim()
+            if (trimmed && !trimmed.toLowerCase().startsWith('new chat')) {
+              useAppStore.getState().updateConversation(activeConversationId, { title: trimmed })
+            }
+          }).catch(() => { /* ignore */ })
+        }
+      }
 
       // Check for tool calls: native (from API) + text-parsed (from response text)
       const textToolCalls = parseToolCalls(fullContent)
@@ -734,22 +756,6 @@ export function ChatPanel() {
     setIsThinking(false)
     abortRef.current = null
 
-    // Auto-rename conversation after first user message
-    // Use currentMessages (live) for user count; use startsWith so "Cuộc trò chuyện mới 2" etc. also match
-    const conv = conversations.find((c) => c.id === activeConversationId)
-    const userMsgCount = currentMessages.filter((m) => m.role === 'user').length
-    const isDefaultTitle = conv ? conv.title.startsWith(t('chat.newChat')) : false
-    if (conv && userMsgCount <= 1 && isDefaultTitle) {
-      generateChatTitle(providerConfig.baseUrl, providerConfig.provider, providerConfig.model, content)
-        .then((title) => {
-          const trimmed = title?.replace(/^["']|["']$/g, '').trim()
-          if (trimmed && trimmed !== 'New Chat' && trimmed !== t('chat.newChat')) {
-            updateConversation(activeConversationId, { title: trimmed })
-          }
-        })
-        .catch(() => { /* ignore title generation failures */ })
-    }
-
     // Process queued messages (auto-pilot)
     const nextQueued = popQueuedMessage()
     if (nextQueued) {
@@ -760,7 +766,7 @@ export function ChatPanel() {
   }, [activeConversationId, messages, providerConfig, updateConversation, setIsStreaming,
     workspacePath, workspacePermissions, executionMode, requestApproval, t, toolConfigs,
     isStreaming, addQueuedMessage, popQueuedMessage, addAgentStep, updateAgentStep,
-    clearAgentSteps, setRightSidebarVisible, addTerminalEntry, setBrowserVisible, addBrowserTab, closeBrowserTab, conversations])
+    clearAgentSteps, setRightSidebarVisible, addTerminalEntry, setBrowserVisible, addBrowserTab, closeBrowserTab])
 
   const handleRetry = useCallback((errorMsgId: string) => {
     if (!activeConversationId) return

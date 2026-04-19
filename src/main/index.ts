@@ -1,6 +1,6 @@
 import { app, shell, BrowserWindow, ipcMain, dialog } from 'electron'
 import { join } from 'path'
-import { mkdirSync } from 'fs'
+import { mkdirSync, readdirSync, readFileSync, statSync } from 'fs'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { registerToolHandlers } from './toolHandlers'
 
@@ -80,8 +80,9 @@ function createWindow(): void {
   })
 
   // Get/create a per-conversation workspace under ~/.acnoryx/workspaces/<convId>
-  ipcMain.handle('app:ensureConversationWorkspace', (_, convId: string) => {
-    const base = join(app.getPath('home'), '.acnoryx', 'workspaces', convId)
+  ipcMain.handle('app:ensureConversationWorkspace', (_, convId: string, customRoot?: string) => {
+    const root = customRoot || join(app.getPath('home'), '.acnoryx')
+    const base = join(root, 'workspaces', convId)
     mkdirSync(base, { recursive: true })
     return base
   })
@@ -92,6 +93,60 @@ function createWindow(): void {
     mkdirSync(root, { recursive: true })
     return root
   })
+
+  // Open a folder in the OS file explorer
+  ipcMain.handle('app:openFolder', (_, folderPath: string) => {
+    shell.openPath(folderPath)
+    return true
+  })
+
+  // Pick a new root directory — returns the selected path
+  ipcMain.handle('app:selectRootDir', async () => {
+    const result = await dialog.showOpenDialog(mainWindow, {
+      properties: ['openDirectory'],
+      title: 'Chọn thư mục gốc Acnoryx'
+    })
+    if (result.canceled || result.filePaths.length === 0) return null
+    return result.filePaths[0]
+  })
+
+  // Select a folder and return all readable files inside (flat, max 50, <5MB each)
+  ipcMain.handle('app:selectFolderFiles', async () => {
+    const result = await dialog.showOpenDialog(mainWindow, {
+      properties: ['openDirectory'],
+      title: 'Chọn thư mục để đính kèm'
+    })
+    if (result.canceled || result.filePaths.length === 0) return []
+    const folderPath = result.filePaths[0]
+    const MAX_FILE_SIZE = 5 * 1024 * 1024
+    const MAX_FILES = 50
+    const TEXT_EXTS = new Set(['.txt','.md','.json','.yaml','.yml','.toml','.csv','.html','.css','.js','.ts','.jsx','.tsx','.py','.sh','.bat','.xml','.sql','.env','.gitignore','.ini','.cfg','.conf'])
+    const files: { name: string; path: string; size: number; content?: string }[] = []
+    const walk = (dir: string, depth: number) => {
+      if (depth > 3 || files.length >= MAX_FILES) return
+      try {
+        for (const entry of readdirSync(dir, { withFileTypes: true })) {
+          if (entry.name.startsWith('.') || entry.name === 'node_modules') continue
+          const full = join(dir, entry.name)
+          if (entry.isDirectory()) { walk(full, depth + 1); continue }
+          const stat = statSync(full)
+          if (stat.size > MAX_FILE_SIZE) continue
+          const ext = entry.name.includes('.') ? '.' + entry.name.split('.').pop()!.toLowerCase() : ''
+          const isText = TEXT_EXTS.has(ext)
+          const relativeName = full.replace(folderPath, '').replace(/^[\/\\]/, '')
+          const item: { name: string; path: string; size: number; content?: string } = { name: relativeName, path: full, size: stat.size }
+          if (isText && stat.size < 1024 * 1024) {
+            try { item.content = readFileSync(full, 'utf8') } catch { /* skip */ }
+          }
+          files.push(item)
+          if (files.length >= MAX_FILES) return
+        }
+      } catch { /* skip unreadable dirs */ }
+    }
+    walk(folderPath, 0)
+    return files
+  })
+
 }
 
 app.whenReady().then(() => {

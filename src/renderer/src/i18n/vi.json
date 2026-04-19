@@ -172,5 +172,8 @@
   "languages": {
     "en": "English",
     "vi": "Tiếng Việt"
-  }
+  },
+  "attachFolder": "Đính kèm thư mục",
+  "openWorkspaceFolder": "Mở thư mục workspace",
+  "changeRootDir": "Đổi thư mục gốc"
 }

@@ -1,5 +1,5 @@
 import { useState, useRef, useCallback } from 'react'
-import { Send, Square, Paperclip, X, FileText, Image as ImageIcon, FolderOpen, ShieldCheck, ShieldAlert, ArrowUp, CirclePause, ListPlus } from 'lucide-react'
+import { Send, Square, Paperclip, X, FileText, Image as ImageIcon, FolderOpen, FolderSearch, ShieldCheck, ShieldAlert, ArrowUp, CirclePause, ListPlus } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { IconButton } from '@/components/atoms'
 import { useAppStore } from '@/stores/appStore'
@@ -109,16 +109,36 @@ export function ChatInput({ onSend, onStop, isStreaming, disabled }: ChatInputPr
   const workspacePath = conversations.find((c) => c.id === activeConversationId)?.workspacePath ?? null
 
   const handleSelectFolder = async () => {
+    if (!activeConversationId || !workspacePath) return
+    try {
+      await (window as any).api?.openFolder?.(workspacePath)
+    } catch { /* ignore */ }
+  }
+
+  const handleSelectNewWorkspace = async () => {
     if (!activeConversationId) return
     try {
-      const result = await (window as Window & typeof globalThis).api?.selectFolder?.()
+      const result = await (window as any).api?.selectFolder?.()
       if (result) updateConversation(activeConversationId, { workspacePath: result })
     } catch {
       const path = prompt(t('chat.enterWorkspacePath'))
       if (path) updateConversation(activeConversationId, { workspacePath: path })
     }
   }
-
+  const handleFolderAttach = async () => {
+    try {
+      const files = await (window as any).api?.selectFolderFiles?.()
+      if (!files || files.length === 0) return
+      const newAttachments: FileAttachment[] = files.map((f: { name: string; size: number; content?: string }) => ({
+        id: crypto.randomUUID(),
+        name: f.name,
+        type: 'text/plain',
+        size: f.size,
+        content: f.content
+      }))
+      setAttachments((prev) => [...prev, ...newAttachments])
+    } catch { /* ignore */ }
+  }
   const folderName = workspacePath ? workspacePath.split(/[\\/]/).pop() : null
 
   return (
@@ -204,6 +224,13 @@ export function ChatInput({ onSend, onStop, isStreaming, disabled }: ChatInputPr
             onClick={() => fileInputRef.current?.click()}
             disabled={disabled}
           />
+          <IconButton
+            icon={<FolderSearch />}
+            size="xs"
+            tooltip={t('attachFolder', { defaultValue: 'Đính kèm thư mục' })}
+            onClick={handleFolderAttach}
+            disabled={disabled}
+          />
           <input
             ref={fileInputRef}
             type="file"
@@ -212,7 +239,12 @@ export function ChatInput({ onSend, onStop, isStreaming, disabled }: ChatInputPr
             className={styles.hiddenInput}
             onChange={handleFileSelect}
           />
-          <button className={styles.workspaceBtn} onClick={handleSelectFolder} title={t('chat.selectWorkspace')}>
+          <button
+            className={styles.workspaceBtn}
+            onClick={workspacePath ? handleSelectFolder : handleSelectNewWorkspace}
+            onContextMenu={(e) => { e.preventDefault(); handleSelectNewWorkspace() }}
+            title={workspacePath ? t('openWorkspaceFolder') : t('chat.selectWorkspace')}
+          >
             <FolderOpen size={13} />
             <span>{folderName || t('chat.noWorkspace')}</span>
           </button>

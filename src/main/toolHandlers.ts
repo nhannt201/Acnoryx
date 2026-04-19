@@ -51,12 +51,14 @@ export function registerToolHandlers(): void {
   })
 
   ipcMain.handle('tools:writeFile', async (_, workspace: string | null, path: string, content: string) => {
+    if (!path) return 'Error: file path is required'
+    if (content === undefined || content === null) return 'Error: file content is required'
     const fullPath = safePath(workspace, path)
     const dir = join(fullPath, '..')
     if (!existsSync(dir)) {
       await mkdir(dir, { recursive: true })
     }
-    await writeFile(fullPath, content, 'utf-8')
+    await writeFile(fullPath, String(content), 'utf-8')
     return `File written: ${path}`
   })
 

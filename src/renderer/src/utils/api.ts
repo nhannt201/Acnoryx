@@ -342,16 +342,17 @@ export async function generateChatTitle(
   baseUrl: string,
   provider: 'ollama' | 'lmstudio',
   model: string,
-  userMessage: string
+  userMessage: string,
+  language = 'English'
 ): Promise<string> {
-  const prompt = `Generate a very short title (3-6 words, no quotes) for a conversation that starts with this message. Reply with ONLY the title, nothing else.\n\nMessage: "${userMessage.slice(0, 200)}"`
+  const prompt = `Generate a very short title (3-6 words, no quotes) for a conversation that starts with this message. Reply ONLY with the title in ${language}, nothing else.\n\nMessage: "${userMessage.slice(0, 200)}"`
 
   try {
     const title = await sendLLMRequest(baseUrl, provider, model, [
-      { role: 'system', content: 'You are a title generator. Respond with only a short title, no quotes or extra text.' },
+      { role: 'system', content: `You are a title generator. Respond with ONLY a short title in ${language}. No quotes, no extra text.` },
       { role: 'user', content: prompt }
     ], AbortSignal.timeout(15000))
-    return title.replace(/^["']|["']$/g, '').trim().slice(0, 60) || 'New Chat'
+    return title.replace(/^["']+|["']+$/g, '').trim().slice(0, 60) || 'New Chat'
   } catch {
     return 'New Chat'
   }

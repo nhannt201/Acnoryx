@@ -44,8 +44,11 @@ declare global {
     api: {
       window: WindowAPI
       selectFolder: () => Promise<string | null>
+      openFolder: (folderPath: string) => Promise<boolean>
+      selectRootDir: () => Promise<string | null>
+      selectFolderFiles: () => Promise<Array<{ name: string; path: string; size: number; content?: string }>>
       getDefaultWorkspace: () => Promise<string>
-      ensureConversationWorkspace: (convId: string) => Promise<string>
+      ensureConversationWorkspace: (convId: string, customRoot?: string | null) => Promise<string>
       getRootDir: () => Promise<string>
       tools: ToolsAPI
     }

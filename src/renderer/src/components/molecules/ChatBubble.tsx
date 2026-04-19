@@ -22,6 +22,14 @@ function cleanContentForDisplay(content: string): string {
     .replace(/<tool_result[\s\S]*?<\/tool_result>/g, '')
     // Remove {"tool_calls": [...]} JSON blocks
     .replace(/\{"tool_calls"\s*:\s*\[[\s\S]*?\]\s*\}/g, '')
+    // Strip model stop/special tokens that leak into output
+    .replace(/<\|endoftext\|>/g, '')
+    .replace(/<\|im_start\|>[\s\S]*/g, '')
+    .replace(/<\|im_end\|>/g, '')
+    .replace(/<\|eot_id\|>/g, '')
+    .replace(/<\|start_header_id\|>[\s\S]*?<\|end_header_id\|>/g, '')
+    .replace(/\[INST\][\s\S]*/g, '')
+    .replace(/<<SYS>>[\s\S]*?<<\/SYS>>/g, '')
     // Collapse excess blank lines
     .replace(/\n{3,}/g, '\n\n')
     .trim()
@@ -59,6 +67,9 @@ export function ChatBubble({ message }: ChatBubbleProps) {
 
   // Hide system messages (tool results) from display
   if (isSystem) return null
+
+  // Hide empty assistant messages (tool-only iterations produce no visible text)
+  if (!isUser && !message.isStreaming && !message.content?.trim()) return null
 
   const rawContent = cleanContentForDisplay(message.content)
   const { main, sources } = splitSourceBlock(rawContent)
