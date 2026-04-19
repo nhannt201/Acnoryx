@@ -1,0 +1,11 @@
+{
+  "name": "acnoryx",
+  "version": "1.0.0",
+  "description": "Acnoryx là tác nhân ngoại tuyến hỗ trợ coding, nghiên cứu và chat.",
+  "author": "Nguyễn Trung Nhẫn",
+  "license": "MIT",
+  "packageManager": "yarn@4.10.3",
+  "devDependencies": {
+    "electron": "^41.2.1"
+  }
+}
