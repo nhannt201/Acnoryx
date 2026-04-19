@@ -1,0 +1,86 @@
+{
+  "app": {
+    "name": "Acnoryx",
+    "subtitle": "Local Agent Tool",
+    "loading": "Loading..."
+  },
+  "splash": {
+    "welcome": "Welcome to Acnoryx",
+    "description": "Your local AI agent for coding, research and chat",
+    "continue": "Continue",
+    "selectLanguage": "Select language"
+  },
+  "setup": {
+    "title": "Connect to your AI provider",
+    "description": "Select and configure your local LLM provider",
+    "provider": "Provider",
+    "baseUrl": "Base URL",
+    "model": "Model",
+    "selectModel": "Select a model",
+    "scanning": "Scanning...",
+    "detected": "Detected",
+    "notDetected": "Not detected",
+    "customUrl": "Custom URL",
+    "useCustomUrl": "Use custom URL",
+    "fetchModels": "Fetch models",
+    "noModels": "No models found",
+    "letsStart": "Let's start",
+    "back": "Back"
+  },
+  "chat": {
+    "newChat": "New chat",
+    "placeholder": "Type a message...",
+    "send": "Send",
+    "stop": "Stop",
+    "thinking": "Thinking",
+    "thinkingDone": "Thought for {{seconds}}s",
+    "deleteChat": "Delete chat",
+    "renameChat": "Rename chat",
+    "noChats": "No conversations yet",
+    "startMessage": "How can I help you today?",
+    "context": "Context",
+    "tokens": "tokens",
+    "compact": "Compact",
+    "expand": "Expand",
+    "welcomeMessage": "What can I help you with today?",
+    "welcomeHint": "Shift+Enter or Ctrl+Enter to send",
+    "sendHint": "Shift+Enter to send",
+    "attach": "Attach file",
+    "retry": "Retry",
+    "stopped": "Generation stopped",
+    "errorTimeout": "Request timed out. Please try again.",
+    "errorNetwork": "Network error. Check your connection.",
+    "errorTokenLimit": "Message too long. Try shortening your input.",
+    "errorApi": "Server error"
+  },
+  "browser": {
+    "tab": "Browser",
+    "close": "Close tab",
+    "navigate": "Navigate",
+    "placeholder": "Enter URL..."
+  },
+  "settings": {
+    "title": "Settings",
+    "general": "General",
+    "language": "Language",
+    "provider": "Provider",
+    "model": "Model",
+    "baseUrl": "Base URL",
+    "theme": "Theme",
+    "about": "About",
+    "version": "Version",
+    "save": "Save",
+    "cancel": "Cancel",
+    "reset": "Reset",
+    "workspace": "Workspace",
+    "permRead": "Read files",
+    "permWrite": "Create files",
+    "permEdit": "Edit files",
+    "permDelete": "Delete files",
+    "resetPermissions": "Reset to defaults"
+  },
+  "languages": {
+    "en": "English",
+    "vi": "Tiếng Việt"
+  }
+}

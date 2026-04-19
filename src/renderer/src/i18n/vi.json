@@ -1,0 +1,86 @@
+{
+  "app": {
+    "name": "Acnoryx",
+    "subtitle": "Công cụ tác nhân cục bộ",
+    "loading": "Đang tải..."
+  },
+  "splash": {
+    "welcome": "Chào mừng đến với Acnoryx",
+    "description": "Trợ lý AI cục bộ cho lập trình, nghiên cứu và trò chuyện",
+    "continue": "Tiếp tục",
+    "selectLanguage": "Chọn ngôn ngữ"
+  },
+  "setup": {
+    "title": "Kết nối với nhà cung cấp AI",
+    "description": "Chọn và cấu hình nhà cung cấp LLM cục bộ",
+    "provider": "Nhà cung cấp",
+    "baseUrl": "URL cơ sở",
+    "model": "Mô hình",
+    "selectModel": "Chọn mô hình",
+    "scanning": "Đang quét...",
+    "detected": "Đã phát hiện",
+    "notDetected": "Không phát hiện",
+    "customUrl": "URL tùy chỉnh",
+    "useCustomUrl": "Sử dụng URL tùy chỉnh",
+    "fetchModels": "Lấy danh sách mô hình",
+    "noModels": "Không tìm thấy mô hình nào",
+    "letsStart": "Bắt đầu",
+    "back": "Quay lại"
+  },
+  "chat": {
+    "newChat": "Cuộc trò chuyện mới",
+    "placeholder": "Nhập tin nhắn...",
+    "send": "Gửi",
+    "stop": "Dừng",
+    "thinking": "Đang suy nghĩ",
+    "thinkingDone": "Đã suy nghĩ {{seconds}}s",
+    "deleteChat": "Xóa cuộc trò chuyện",
+    "renameChat": "Đổi tên cuộc trò chuyện",
+    "noChats": "Chưa có cuộc trò chuyện nào",
+    "startMessage": "Tôi có thể giúp gì cho bạn hôm nay?",
+    "context": "Ngữ cảnh",
+    "tokens": "token",
+    "compact": "Thu gọn",
+    "expand": "Mở rộng",
+    "welcomeMessage": "Tôi có thể giúp gì cho bạn hôm nay?",
+    "welcomeHint": "Shift+Enter hoặc Ctrl+Enter để gửi",
+    "sendHint": "Shift+Enter để gửi",
+    "attach": "Đính kèm tệp",
+    "retry": "Thử lại",
+    "stopped": "Đã dừng tạo phản hồi",
+    "errorTimeout": "Yêu cầu hết thời gian. Vui lòng thử lại.",
+    "errorNetwork": "Lỗi mạng. Kiểm tra kết nối của bạn.",
+    "errorTokenLimit": "Tin nhắn quá dài. Hãy rút ngắn nội dung.",
+    "errorApi": "Lỗi máy chủ"
+  },
+  "browser": {
+    "tab": "Trình duyệt",
+    "close": "Đóng tab",
+    "navigate": "Điều hướng",
+    "placeholder": "Nhập URL..."
+  },
+  "settings": {
+    "title": "Cài đặt",
+    "general": "Chung",
+    "language": "Ngôn ngữ",
+    "provider": "Nhà cung cấp",
+    "model": "Mô hình",
+    "baseUrl": "URL cơ sở",
+    "theme": "Giao diện",
+    "about": "Thông tin",
+    "version": "Phiên bản",
+    "save": "Lưu",
+    "cancel": "Hủy",
+    "reset": "Đặt lại",
+    "workspace": "Không gian làm việc",
+    "permRead": "Đọc tệp",
+    "permWrite": "Tạo tệp",
+    "permEdit": "Chỉnh sửa tệp",
+    "permDelete": "Xóa tệp",
+    "resetPermissions": "Đặt lại mặc định"
+  },
+  "languages": {
+    "en": "English",
+    "vi": "Tiếng Việt"
+  }
+}

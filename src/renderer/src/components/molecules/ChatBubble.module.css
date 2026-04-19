@@ -1,0 +1,47 @@
+.wrapper {
+  display: flex;
+  padding: var(--space-2) var(--space-4);
+}
+
+.user {
+  justify-content: flex-end;
+}
+
+.assistant {
+  justify-content: flex-start;
+}
+
+.bubble {
+  max-width: 80%;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
+  font-size: var(--font-size-base);
+  line-height: 1.6;
+  word-wrap: break-word;
+  white-space: pre-wrap;
+}
+
+.userBubble {
+  background: var(--color-primary);
+  color: var(--color-text-on-primary);
+  border-bottom-right-radius: var(--radius-sm);
+}
+
+.assistantBubble {
+  background: var(--color-gray-100);
+  color: var(--color-text);
+  border-bottom-left-radius: var(--radius-sm);
+}
+
+.content {
+  user-select: text;
+}
+
+.cursor {
+  animation: blink 1s step-end infinite;
+  opacity: 0.7;
+}
+
+@keyframes blink {
+  50% { opacity: 0; }
+}

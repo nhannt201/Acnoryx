@@ -1,0 +1,147 @@
+:root {
+  /* ─── Primary palette ─── */
+  --color-primary: #2B90E3;
+  --color-primary-hover: #1A7FD4;
+  --color-primary-light: #E8F4FD;
+  --color-primary-dark: #1B6CB3;
+
+  /* ─── Neutral palette (based on #A1ADB7) ─── */
+  --color-gray-50: #F5F7F9;
+  --color-gray-100: #EDF0F2;
+  --color-gray-200: #D8DDE2;
+  --color-gray-300: #C1C9D0;
+  --color-gray-400: #A1ADB7;
+  --color-gray-500: #7E8D99;
+  --color-gray-600: #5F7080;
+  --color-gray-700: #475A68;
+  --color-gray-800: #364550;
+  --color-gray-900: #2D3B46;
+
+  /* ─── Semantic colors ─── */
+  --color-bg: #FFFFFF;
+  --color-bg-secondary: var(--color-gray-50);
+  --color-bg-tertiary: var(--color-gray-100);
+  --color-surface: #FFFFFF;
+  --color-surface-hover: var(--color-gray-50);
+
+  --color-text: #2D3B46;
+  --color-text-secondary: #5F7080;
+  --color-text-tertiary: #7E8D99;
+  --color-text-inverse: #FFFFFF;
+  --color-text-on-primary: #FFFFFF;
+
+  --color-border: var(--color-gray-200);
+  --color-border-light: var(--color-gray-100);
+  --color-border-focus: var(--color-primary);
+
+  /* ─── Status ─── */
+  --color-success: #34C759;
+  --color-success-light: #E5F8EC;
+  --color-warning: #FF9F0A;
+  --color-warning-light: #FFF5E0;
+  --color-error: #FF3B30;
+  --color-error-light: #FFF0EF;
+  --color-info: #5856D6;
+  --color-info-light: #EEEDF9;
+
+  /* ─── Shadows ─── */
+  --shadow-xs: 0 1px 1px rgba(45, 59, 70, 0.03);
+  --shadow-sm: 0 1px 2px rgba(45, 59, 70, 0.05);
+  --shadow-md: 0 4px 12px rgba(45, 59, 70, 0.08);
+  --shadow-lg: 0 8px 24px rgba(45, 59, 70, 0.12);
+  --shadow-xl: 0 16px 48px rgba(45, 59, 70, 0.16);
+  --shadow-focus: 0 0 0 2px var(--color-primary-light);
+  --shadow-error-focus: 0 0 0 2px var(--color-error-light);
+
+  /* ─── Typography ─── */
+  --font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-family-mono: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace;
+
+  /* Font sizes */
+  --font-size-2xs: 10px;
+  --font-size-xs: 11px;
+  --font-size-sm: 12px;
+  --font-size-base: 13px;
+  --font-size-md: 14px;
+  --font-size-lg: 16px;
+  --font-size-xl: 18px;
+  --font-size-2xl: 22px;
+  --font-size-3xl: 28px;
+  --font-size-4xl: 36px;
+
+  /* Font weights */
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+
+  /* Line heights */
+  --line-height-tight: 1.2;
+  --line-height-normal: 1.5;
+  --line-height-relaxed: 1.7;
+
+  /* ─── Spacing ─── */
+  --space-0: 0px;
+  --space-px: 1px;
+  --space-0-5: 2px;
+  --space-1: 4px;
+  --space-1-5: 6px;
+  --space-2: 8px;
+  --space-2-5: 10px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  /* ─── Component sizes (xs / sm / md / lg / xl) ─── */
+  --size-xs: 24px;
+  --size-sm: 28px;
+  --size-md: 34px;
+  --size-lg: 40px;
+  --size-xl: 48px;
+
+  /* Component padding horizontal */
+  --padding-xs: 6px;
+  --padding-sm: 10px;
+  --padding-md: 14px;
+  --padding-lg: 18px;
+  --padding-xl: 24px;
+
+  /* Component font sizes */
+  --comp-font-xs: var(--font-size-2xs);
+  --comp-font-sm: var(--font-size-xs);
+  --comp-font-md: var(--font-size-base);
+  --comp-font-lg: var(--font-size-md);
+  --comp-font-xl: var(--font-size-lg);
+
+  /* Icon sizes per component size */
+  --icon-xs: 12px;
+  --icon-sm: 14px;
+  --icon-md: 16px;
+  --icon-lg: 20px;
+  --icon-xl: 24px;
+
+  /* ─── Border radius ─── */
+  --radius-none: 0;
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-2xl: 16px;
+  --radius-full: 9999px;
+
+  /* ─── Transitions ─── */
+  --transition-fast: 120ms ease;
+  --transition-base: 200ms ease;
+  --transition-slow: 300ms ease;
+
+  /* ─── Layout ─── */
+  --titlebar-height: 36px;
+  --sidebar-width: 280px;
+  --chat-min-width: 380px;
+}
