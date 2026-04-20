@@ -6,7 +6,7 @@ import { useAppStore } from '@/stores/appStore'
 import type { FileAttachment } from '@/types'
 import styles from './ChatInput.module.css'
 
-const ACCEPTED_TYPES = [
+const ACCEPTED_TYPES = new Set([
   'text/plain',
   'text/csv',
   'text/html',
@@ -20,9 +20,14 @@ const ACCEPTED_TYPES = [
   'image/gif',
   'image/webp',
   'image/svg+xml'
-]
+])
 
 const ACCEPTED_EXTENSIONS = '.txt,.csv,.html,.css,.js,.ts,.jsx,.tsx,.json,.xml,.md,.py,.yaml,.yml,.toml,.sh,.bat,.png,.jpg,.jpeg,.gif,.webp,.svg'
+const ACCEPTED_EXT_REGEX = /\.(txt|csv|html|css|js|ts|jsx|tsx|json|xml|md|py|yaml|yml|toml|sh|bat|png|jpe?g|gif|webp|svg)$/i
+
+function isAcceptedFile(file: File) {
+  return ACCEPTED_TYPES.has(file.type) || file.type.startsWith('image/') || ACCEPTED_EXT_REGEX.test(file.name)
+}
 
 interface ChatInputProps {
   onSend: (message: string, attachments?: FileAttachment[]) => void
@@ -35,8 +40,30 @@ export function ChatInput({ onSend, onStop, isStreaming, disabled }: ChatInputPr
   const { t } = useTranslation()
   const [value, setValue] = useState('')
   const [attachments, setAttachments] = useState<FileAttachment[]>([])
+  const [isDragging, setIsDragging] = useState(false)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+
+  const processFiles = useCallback(async (files: File[]) => {
+    const accepted = files.filter((f) => f.size <= 10 * 1024 * 1024 && isAcceptedFile(f))
+    if (accepted.length === 0) return
+    const newAttachments: FileAttachment[] = []
+    for (const file of accepted) {
+      const attachment: FileAttachment = {
+        id: crypto.randomUUID(),
+        name: file.name || `image-${Date.now()}.${file.type.split('/')[1] || 'png'}`,
+        type: file.type,
+        size: file.size
+      }
+      if (file.type.startsWith('image/')) {
+        attachment.dataUrl = await readFileAsDataUrl(file)
+      } else {
+        attachment.content = await readFileAsText(file)
+      }
+      newAttachments.push(attachment)
+    }
+    setAttachments((prev) => [...prev, ...newAttachments])
+  }, [])
 
   const handleSend = useCallback(() => {
     const trimmed = value.trim()
@@ -64,32 +91,41 @@ export function ChatInput({ onSend, onStop, isStreaming, disabled }: ChatInputPr
     }
   }
 
+  // Paste: capture images (and supported files) from clipboard
+  const handlePaste = useCallback(async (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const items = Array.from(e.clipboardData.items)
+    const fileItems = items.filter((item) => item.kind === 'file' && isAcceptedFile(item.getAsFile()!))
+    if (fileItems.length === 0) return
+    e.preventDefault()
+    const files = fileItems.map((item) => item.getAsFile()!).filter(Boolean)
+    await processFiles(files)
+  }, [processFiles])
+
+  // Drag & drop
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'copy'
+    setIsDragging(true)
+  }
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    // Only clear if leaving the container entirely
+    if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+      setIsDragging(false)
+    }
+  }
+
+  const handleDrop = useCallback(async (e: React.DragEvent) => {
+    e.preventDefault()
+    setIsDragging(false)
+    const files = Array.from(e.dataTransfer.files)
+    await processFiles(files)
+  }, [processFiles])
+
   const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files
     if (!files) return
-
-    const newAttachments: FileAttachment[] = []
-
-    for (const file of Array.from(files)) {
-      if (file.size > 10 * 1024 * 1024) continue // Skip files > 10MB
-
-      const attachment: FileAttachment = {
-        id: crypto.randomUUID(),
-        name: file.name,
-        type: file.type,
-        size: file.size
-      }
-
-      if (file.type.startsWith('image/')) {
-        attachment.dataUrl = await readFileAsDataUrl(file)
-      } else {
-        attachment.content = await readFileAsText(file)
-      }
-
-      newAttachments.push(attachment)
-    }
-
-    setAttachments((prev) => [...prev, ...newAttachments])
+    await processFiles(Array.from(files))
     e.target.value = ''
   }
 
@@ -142,7 +178,17 @@ export function ChatInput({ onSend, onStop, isStreaming, disabled }: ChatInputPr
   const folderName = workspacePath ? workspacePath.split(/[\\/]/).pop() : null
 
   return (
-    <div className={styles.container}>
+    <div
+      className={`${styles.container} ${isDragging ? styles.dragging : ''}`}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+    >
+      {isDragging && (
+        <div className={styles.dropOverlay}>
+          <span>{t('chat.dropFiles', { defaultValue: 'Thả file vào đây...' })}</span>
+        </div>
+      )}
       {attachments.length > 0 && (
         <div className={styles.attachments}>
           {attachments.map((att) => (
@@ -178,6 +224,7 @@ export function ChatInput({ onSend, onStop, isStreaming, disabled }: ChatInputPr
             onChange={(e) => setValue(e.target.value)}
             onKeyDown={handleKeyDown}
             onInput={handleInput}
+            onPaste={handlePaste}
             rows={1}
             disabled={disabled}
           />

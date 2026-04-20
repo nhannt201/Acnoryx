@@ -18,6 +18,12 @@ const api = {
   getDefaultWorkspace: () => ipcRenderer.invoke('app:getDefaultWorkspace'),
   ensureConversationWorkspace: (convId: string, customRoot?: string | null) => ipcRenderer.invoke('app:ensureConversationWorkspace', convId, customRoot),
   getRootDir: () => ipcRenderer.invoke('app:getRootDir'),
+  migrateRootDir: (oldRoot: string, newRoot: string) => ipcRenderer.invoke('app:migrateRootDir', oldRoot, newRoot),
+  onMigrationProgress: (cb: (progress: { done: number; total: number }) => void) => {
+    const handler = (_: Electron.IpcRendererEvent, progress: { done: number; total: number }) => cb(progress)
+    ipcRenderer.on('migration:progress', handler)
+    return () => ipcRenderer.removeListener('migration:progress', handler)
+  },
   tools: {
     readFile: (workspace: string | null, path: string) =>
       ipcRenderer.invoke('tools:readFile', workspace, path),
@@ -31,6 +37,20 @@ const api = {
       ipcRenderer.invoke('tools:listDirectory', workspace, path),
     searchFiles: (workspace: string | null, query: string, path: string) =>
       ipcRenderer.invoke('tools:searchFiles', workspace, query, path),
+    copyFile: (workspace: string | null, src: string, dest: string) =>
+      ipcRenderer.invoke('tools:copyFile', workspace, src, dest),
+    moveFile: (workspace: string | null, src: string, dest: string) =>
+      ipcRenderer.invoke('tools:moveFile', workspace, src, dest),
+    fileInfo: (workspace: string | null, path: string) =>
+      ipcRenderer.invoke('tools:fileInfo', workspace, path),
+    createDirectory: (workspace: string | null, path: string) =>
+      ipcRenderer.invoke('tools:createDirectory', workspace, path),
+    fileExists: (workspace: string | null, path: string) =>
+      ipcRenderer.invoke('tools:fileExists', workspace, path),
+    matchFiles: (workspace: string | null, pattern: string, path: string) =>
+      ipcRenderer.invoke('tools:matchFiles', workspace, pattern, path),
+    duplicateFile: (workspace: string | null, path: string) =>
+      ipcRenderer.invoke('tools:duplicateFile', workspace, path),
     runCommand: (workspace: string | null, command: string, cwd?: string) =>
       ipcRenderer.invoke('tools:runCommand', workspace, command, cwd),
     saveMemory: (workspace: string | null, key: string, value: string) =>
@@ -71,7 +91,13 @@ const api = {
     webSearch: (query: string, engine: string, numResults: number) =>
       ipcRenderer.invoke('tools:webSearch', query, engine, numResults),
     webScrape: (url: string, maxLength: number) =>
-      ipcRenderer.invoke('tools:webScrape', url, maxLength)
+      ipcRenderer.invoke('tools:webScrape', url, maxLength),
+    saveGlobalMemory: (key: string, value: string) =>
+      ipcRenderer.invoke('tools:saveGlobalMemory', key, value),
+    readGlobalMemory: (key?: string) =>
+      ipcRenderer.invoke('tools:readGlobalMemory', key),
+    searchChatHistory: (query: string, maxResults: number) =>
+      ipcRenderer.invoke('tools:searchChatHistory', query, maxResults)
   }
 }
 

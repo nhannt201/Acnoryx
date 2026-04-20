@@ -3,11 +3,12 @@
  * Handles file operations, terminal commands, git, browser, memory, and workspace management.
  */
 import { ipcMain } from 'electron'
-import { join, resolve, relative, isAbsolute } from 'path'
-import { readFile, writeFile, rm, readdir, stat, mkdir, cp } from 'fs/promises'
-import { existsSync } from 'fs'
+import { join, resolve, relative, isAbsolute, basename, dirname, extname } from 'path'
+import { readFile, writeFile, rm, readdir, stat, mkdir, cp, copyFile, rename, access } from 'fs/promises'
+import { existsSync, constants as fsConstants } from 'fs'
 import { exec } from 'child_process'
 import { promisify } from 'util'
+import { createHash } from 'crypto'
 
 const execAsync = promisify(exec)
 
@@ -125,6 +126,113 @@ export function registerToolHandlers(): void {
 
     await searchDir(basePath, 0)
     return results.length > 0 ? results.join('\n') : `No results found for "${query}"`
+  })
+
+  // === ENHANCED FILE/FOLDER OPERATIONS ===
+
+  ipcMain.handle('tools:copyFile', async (_, workspace: string | null, src: string, dest: string) => {
+    const srcPath = safePath(workspace, src)
+    const destPath = safePath(workspace, dest)
+    const srcStat = await stat(srcPath)
+    const destDir = dirname(destPath)
+    if (!existsSync(destDir)) await mkdir(destDir, { recursive: true })
+    if (srcStat.isDirectory()) {
+      await cp(srcPath, destPath, { recursive: true })
+    } else {
+      await copyFile(srcPath, destPath)
+    }
+    return `Copied: ${src} → ${dest}`
+  })
+
+  ipcMain.handle('tools:moveFile', async (_, workspace: string | null, src: string, dest: string) => {
+    const srcPath = safePath(workspace, src)
+    const destPath = safePath(workspace, dest)
+    const destDir = dirname(destPath)
+    if (!existsSync(destDir)) await mkdir(destDir, { recursive: true })
+    await rename(srcPath, destPath)
+    return `Moved: ${src} → ${dest}`
+  })
+
+  ipcMain.handle('tools:fileInfo', async (_, workspace: string | null, path: string) => {
+    const fullPath = safePath(workspace, path)
+    const s = await stat(fullPath)
+    const hash = s.isFile()
+      ? createHash('md5').update(await readFile(fullPath)).digest('hex')
+      : null
+    return JSON.stringify({
+      name: basename(fullPath),
+      path: relative(workspace || '', fullPath),
+      size: s.size,
+      isDirectory: s.isDirectory(),
+      isFile: s.isFile(),
+      ext: extname(fullPath),
+      modified: s.mtime.toISOString(),
+      created: s.birthtime.toISOString(),
+      md5: hash
+    }, null, 2)
+  })
+
+  ipcMain.handle('tools:createDirectory', async (_, workspace: string | null, path: string) => {
+    const fullPath = safePath(workspace, path)
+    await mkdir(fullPath, { recursive: true })
+    return `Directory created: ${path}`
+  })
+
+  ipcMain.handle('tools:fileExists', async (_, workspace: string | null, path: string) => {
+    try {
+      const fullPath = safePath(workspace, path)
+      await access(fullPath, fsConstants.F_OK)
+      return 'true'
+    } catch {
+      return 'false'
+    }
+  })
+
+  ipcMain.handle('tools:matchFiles', async (_, workspace: string | null, pattern: string, searchPath: string) => {
+    const basePath = safePath(workspace, searchPath || '.')
+    const results: string[] = []
+    const MAX = 200
+    const regex = new RegExp(pattern.replace(/\./g, '\\.').replace(/\*/g, '.*').replace(/\?/g, '.'), 'i')
+
+    async function walkDir(dir: string, depth: number): Promise<void> {
+      if (depth > 10 || results.length >= MAX) return
+      const entries = await readdir(dir, { withFileTypes: true })
+      for (const entry of entries) {
+        if (results.length >= MAX) break
+        const relPath = relative(basePath, join(dir, entry.name))
+        if (entry.isDirectory()) {
+          if (['node_modules', '.git', 'dist', 'out', '.next', '__pycache__'].includes(entry.name)) continue
+          if (regex.test(relPath + '/')) results.push(relPath + '/')
+          await walkDir(join(dir, entry.name), depth + 1)
+        } else {
+          if (regex.test(relPath)) results.push(relPath)
+        }
+      }
+    }
+
+    await walkDir(basePath, 0)
+    return results.length > 0 ? results.join('\n') : `No files matching "${pattern}"`
+  })
+
+  ipcMain.handle('tools:duplicateFile', async (_, workspace: string | null, path: string) => {
+    const srcPath = safePath(workspace, path)
+    const ext = extname(srcPath)
+    const base = basename(srcPath, ext)
+    const dir = dirname(srcPath)
+    let counter = 1
+    let destPath = join(dir, `${base}_copy${ext}`)
+    while (existsSync(destPath)) {
+      counter++
+      destPath = join(dir, `${base}_copy${counter}${ext}`)
+    }
+    const s = await stat(srcPath)
+    if (s.isDirectory()) {
+      await cp(srcPath, destPath, { recursive: true })
+    } else {
+      await copyFile(srcPath, destPath)
+    }
+    const relDest = relative(workspace || '', destPath)
+    return `Duplicated: ${path} → ${relDest}`
   })
 
   // === TERMINAL ===

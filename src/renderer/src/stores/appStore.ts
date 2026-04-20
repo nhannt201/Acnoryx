@@ -4,7 +4,9 @@ import type {
   ProviderConfig,
   Conversation,
   BrowserTab,
-  TodoPlan,
+  Plan,
+  PlanItem,
+  TodoStatus,
   WorkspacePermissions,
   ExecutionMode,
   MemoryEntry,
@@ -14,6 +16,9 @@ import type {
   QueuedMessage,
   SubAgentTask
 } from '@/types'
+
+// Legacy alias
+type TodoPlan = Plan
 
 const DEFAULT_PERMISSIONS: WorkspacePermissions = {
   read: true,
@@ -164,15 +169,25 @@ const loadMemory = (): MemoryEntry[] => {
 }
 
 const DEFAULT_TOOL_CONFIGS: ToolConfig[] = [
+  // File operations
   { name: 'read_file', label: 'Read File', category: 'file', enabled: true, description: 'Read file contents' },
   { name: 'write_file', label: 'Write File', category: 'file', enabled: true, description: 'Create/overwrite files' },
   { name: 'update_file', label: 'Update File', category: 'file', enabled: true, description: 'Partial file edits' },
   { name: 'delete_file', label: 'Delete File', category: 'file', enabled: true, description: 'Remove files/folders' },
   { name: 'list_directory', label: 'List Directory', category: 'file', enabled: true, description: 'Browse folder contents' },
   { name: 'search_files', label: 'Search Files', category: 'file', enabled: true, description: 'Search content in files' },
+  { name: 'copy_file', label: 'Copy File', category: 'file', enabled: true, description: 'Copy files/directories' },
+  { name: 'move_file', label: 'Move File', category: 'file', enabled: true, description: 'Move/rename files' },
+  { name: 'file_info', label: 'File Info', category: 'file', enabled: true, description: 'Get file metadata' },
+  { name: 'create_directory', label: 'Create Directory', category: 'folder', enabled: true, description: 'Create directories' },
+  { name: 'match_files', label: 'Match Files', category: 'file', enabled: true, description: 'Glob pattern matching' },
+  { name: 'duplicate_file', label: 'Duplicate File', category: 'file', enabled: true, description: 'Duplicate with _copy suffix' },
+  // Terminal
   { name: 'run_command', label: 'Run Command', category: 'terminal', enabled: true, description: 'Execute shell commands' },
+  // Git
   { name: 'git_commit', label: 'Git Commit', category: 'git', enabled: true, description: 'Stage and commit changes' },
   { name: 'git_revert', label: 'Git Revert', category: 'git', enabled: true, description: 'Revert to previous state' },
+  // Browser
   { name: 'browser_navigate', label: 'Navigate', category: 'browser', enabled: true, description: 'Open URL in browser' },
   { name: 'browser_screenshot', label: 'Screenshot', category: 'browser', enabled: true, description: 'Capture page screenshot' },
   { name: 'browser_click', label: 'Click', category: 'browser', enabled: true, description: 'Click element on page' },
@@ -182,18 +197,32 @@ const DEFAULT_TOOL_CONFIGS: ToolConfig[] = [
   { name: 'browser_close_tab', label: 'Close Tab', category: 'browser', enabled: true, description: 'Close a browser tab' },
   { name: 'browser_new_tab', label: 'New Tab', category: 'browser', enabled: true, description: 'Open new browser tab' },
   { name: 'browser_crop', label: 'Crop Screenshot', category: 'browser', enabled: true, description: 'Crop region from screenshot' },
+  // Memory
   { name: 'save_memory', label: 'Save Memory', category: 'memory', enabled: true, description: 'Store key-value data' },
   { name: 'read_memory', label: 'Read Memory', category: 'memory', enabled: true, description: 'Retrieve stored data' },
   { name: 'save_global_memory', label: 'Save Global Memory', category: 'memory', enabled: true, description: 'Store data across all chats' },
   { name: 'read_global_memory', label: 'Read Global Memory', category: 'memory', enabled: true, description: 'Read app-wide stored data' },
   { name: 'log_attempt', label: 'Log Attempt', category: 'memory', enabled: true, description: 'Record failed approaches' },
   { name: 'search_chat_history', label: 'Search History', category: 'memory', enabled: true, description: 'Search past conversations' },
-  { name: 'web_search', label: 'Web Search', category: 'search', enabled: true, description: 'Search the web via engines' },
-  { name: 'web_scrape', label: 'Web Scrape', category: 'search', enabled: true, description: 'Fetch & summarize a URL' },
+  // Web/Search
+  { name: 'web_search', label: 'Web Search', category: 'search', enabled: true, description: 'Search the web' },
+  { name: 'web_scrape', label: 'Web Scrape', category: 'search', enabled: true, description: 'Fetch & extract web page' },
+  // Planning
   { name: 'create_plan', label: 'Create Plan', category: 'planning', enabled: true, description: 'Create execution plan' },
-  { name: 'update_task_status', label: 'Update Task', category: 'planning', enabled: true, description: 'Update task progress' },
-  { name: 'revise_plan', label: 'Revise Plan', category: 'planning', enabled: true, description: 'Modify existing plan' },
-  { name: 'spawn_subagent', label: 'Sub-Agent', category: 'planning', enabled: true, description: 'Spawn parallel sub-agent' }
+  { name: 'update_plan', label: 'Update Plan', category: 'planning', enabled: true, description: 'Update plan title/tasks' },
+  { name: 'add_plan_item', label: 'Add Plan Item', category: 'planning', enabled: true, description: 'Add item to plan' },
+  { name: 'update_plan_item', label: 'Update Plan Item', category: 'planning', enabled: true, description: 'Update plan item status' },
+  { name: 'remove_plan_item', label: 'Remove Plan Item', category: 'planning', enabled: true, description: 'Remove plan item' },
+  // Sub-agents
+  { name: 'agent_plan', label: 'Plan Agent', category: 'agent', enabled: true, description: 'Plan sub-agent' },
+  { name: 'agent_memory', label: 'Memory Agent', category: 'agent', enabled: true, description: 'Memory sub-agent' },
+  { name: 'agent_search_messages', label: 'Search Agent', category: 'agent', enabled: true, description: 'Search messages sub-agent' },
+  { name: 'agent_compact', label: 'Compact Agent', category: 'agent', enabled: true, description: 'Compact context sub-agent' },
+  { name: 'agent_history', label: 'History Agent', category: 'agent', enabled: true, description: 'History search sub-agent' },
+  { name: 'agent_summary_web', label: 'Summary Agent', category: 'agent', enabled: true, description: 'Web summary sub-agent' },
+  { name: 'agent_research', label: 'Research Agent', category: 'agent', enabled: true, description: 'Research sub-agent' },
+  { name: 'agent_browser', label: 'Browser Agent', category: 'agent', enabled: true, description: 'Browser automation sub-agent' },
+  { name: 'agent_workspace', label: 'Workspace Agent', category: 'agent', enabled: true, description: 'Workspace operations sub-agent' }
 ]
 
 const loadToolConfigs = (): ToolConfig[] => {

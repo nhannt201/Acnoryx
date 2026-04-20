@@ -15,6 +15,13 @@ interface ToolsAPI {
   deleteFile: (workspace: string | null, path: string) => Promise<string>
   listDirectory: (workspace: string | null, path: string) => Promise<string>
   searchFiles: (workspace: string | null, query: string, path: string) => Promise<string>
+  copyFile: (workspace: string | null, src: string, dest: string) => Promise<string>
+  moveFile: (workspace: string | null, src: string, dest: string) => Promise<string>
+  fileInfo: (workspace: string | null, path: string) => Promise<string>
+  createDirectory: (workspace: string | null, path: string) => Promise<string>
+  fileExists: (workspace: string | null, path: string) => Promise<string>
+  matchFiles: (workspace: string | null, pattern: string, path: string) => Promise<string>
+  duplicateFile: (workspace: string | null, path: string) => Promise<string>
   runCommand: (workspace: string | null, command: string, cwd?: string) => Promise<string>
   saveMemory: (workspace: string | null, key: string, value: string) => Promise<string>
   readMemory: (workspace: string | null, key?: string) => Promise<string>

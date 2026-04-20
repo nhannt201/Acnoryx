@@ -1,18 +1,20 @@
 import { useRef, useEffect, useState, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
+import Lottie from 'lottie-react'
 import {
-  AlertCircle, RefreshCw, Zap, MessageSquare, Code, Search,
+  AlertCircle, RefreshCw, Zap,
   ChevronDown, Check, Minimize2, Image as ImageIcon, X, Pencil
 } from 'lucide-react'
 import { ChatBubble, ChatInput, ThinkingBlock, ToolApprovalModal } from '@/components/molecules'
 import { Badge, Button, Text } from '@/components/atoms'
 import { TodoPanel } from '@/components/organisms/TodoPanel'
 import { useAppStore } from '@/stores/appStore'
-import { sendChatMessage, generateChatTitle, detectConversationMode } from '@/utils/api'
+import { sendChatMessage, generateChatTitle, fetchModelCapabilities } from '@/utils/api'
 import { buildSystemPrompt, getFilteredTools } from '@/utils/systemPrompt'
 import { parseToolCalls, executeTool, toolRequiresPermission, formatToolResults } from '@/utils/toolExecutor'
-import type { ChatMessage, ChatError, FileAttachment, ToolCall, ToolResult, ConversationType, AgentStep, QueuedMessage } from '@/types'
+import type { ChatMessage, ChatError, FileAttachment, ToolCall, ToolResult, AgentStep, QueuedMessage } from '@/types'
 import styles from './ChatPanel.module.css'
+import logoAnimation from '@/assets/lottie/logo-loading.json'
 
 const MAX_AGENT_ITERATIONS = 25
 const MAX_AUTO_NUDGES = 3
@@ -69,6 +71,7 @@ export function ChatPanel() {
   const activeConversationId = useAppStore((s) => s.activeConversationId)
   const conversations = useAppStore((s) => s.conversations)
   const updateConversation = useAppStore((s) => s.updateConversation)
+  const addConversation = useAppStore((s) => s.addConversation)
   const isStreaming = useAppStore((s) => s.isStreaming)
   const setIsStreaming = useAppStore((s) => s.setIsStreaming)
   const todoPlans = useAppStore((s) => s.todoPlans)
@@ -112,11 +115,6 @@ export function ChatPanel() {
     if (isStreaming) setStepsCollapsed(false)
     else setStepsCollapsed(true)
   }, [isStreaming])
-  const [pendingModeSwitch, setPendingModeSwitch] = useState<{
-    detected: ConversationType
-    current: ConversationType
-    resolve: (accept: boolean) => void
-  } | null>(null)
 
   const addTodoPlan = useAppStore((s) => s.addTodoPlan)
   const updateTodoPlan = useAppStore((s) => s.updateTodoPlan)
@@ -138,29 +136,80 @@ export function ChatPanel() {
 
   // Handle plan creation/update events from tool executor
   useEffect(() => {
+    const buildPlanItems = (tasks: Array<{ title: string; children?: unknown[]; parallel?: boolean }>): import('@/types').PlanItem[] => {
+      return (tasks || []).map((t) => ({
+        id: crypto.randomUUID(),
+        title: t.title,
+        status: 'pending' as const,
+        children: t.children ? buildPlanItems(t.children as Array<{ title: string; children?: unknown[]; parallel?: boolean }>) : [],
+        parallel: t.parallel || false,
+        failedAttempts: [],
+        createdAt: Date.now()
+      }))
+    }
+
     const handleCreatePlan = (e: Event) => {
       const { title, tasks } = (e as CustomEvent).detail
       if (!activeConversationId) return
       const plan = {
         id: crypto.randomUUID(),
         title,
-        items: (tasks || []).map((t: { title: string; subtasks?: string[] }) => ({
-          id: crypto.randomUUID(),
-          title: t.title,
-          status: 'pending' as const,
-          subTodos: (t.subtasks || []).map((s: string) => ({
-            id: crypto.randomUUID(),
-            title: s,
-            status: 'pending' as const
-          })),
-          createdAt: Date.now()
-        })),
+        items: buildPlanItems(tasks),
         createdAt: Date.now(),
         conversationId: activeConversationId
       }
       addTodoPlan(plan)
     }
 
+    const handleUpdatePlan = (e: Event) => {
+      const { title, reason, tasks } = (e as CustomEvent).detail
+      if (!activePlan) return
+      const updates: Record<string, unknown> = { revision: (activePlan.revision || 0) + 1, revisionReason: reason }
+      if (title) updates.title = title
+      if (tasks) updates.items = buildPlanItems(tasks)
+      updateTodoPlan(activePlan.id, updates)
+    }
+
+    const handleAddPlanItem = (e: Event) => {
+      const { title, parentId, position } = (e as CustomEvent).detail
+      if (!activePlan) return
+      const newItem: import('@/types').PlanItem = {
+        id: crypto.randomUUID(), title, status: 'pending', children: [], failedAttempts: [], createdAt: Date.now()
+      }
+      if (parentId) {
+        // Add as child of parent item (recursive find)
+        const addToParent = (items: import('@/types').PlanItem[]): import('@/types').PlanItem[] =>
+          items.map(item => item.id === parentId
+            ? { ...item, children: position != null ? [...item.children.slice(0, position), newItem, ...item.children.slice(position)] : [...item.children, newItem] }
+            : { ...item, children: addToParent(item.children) })
+        updateTodoPlan(activePlan.id, { items: addToParent(activePlan.items) })
+      } else {
+        const items = position != null
+          ? [...activePlan.items.slice(0, position), newItem, ...activePlan.items.slice(position)]
+          : [...activePlan.items, newItem]
+        updateTodoPlan(activePlan.id, { items })
+      }
+    }
+
+    const handleUpdatePlanItem = (e: Event) => {
+      const { itemId, status, title, message } = (e as CustomEvent).detail
+      if (!activePlan) return
+      const updateItem = (items: import('@/types').PlanItem[]): import('@/types').PlanItem[] =>
+        items.map(item => item.id === itemId
+          ? { ...item, status, ...(title ? { title } : {}), ...(message ? { statusMessage: message } : {}) }
+          : { ...item, children: updateItem(item.children) })
+      updateTodoPlan(activePlan.id, { items: updateItem(activePlan.items) })
+    }
+
+    const handleRemovePlanItem = (e: Event) => {
+      const { itemId } = (e as CustomEvent).detail
+      if (!activePlan) return
+      const removeItem = (items: import('@/types').PlanItem[]): import('@/types').PlanItem[] =>
+        items.filter(item => item.id !== itemId).map(item => ({ ...item, children: removeItem(item.children) }))
+      updateTodoPlan(activePlan.id, { items: removeItem(activePlan.items) })
+    }
+
+    // Legacy handlers
     const handleUpdateTask = (e: Event) => {
       const { taskIndex, status } = (e as CustomEvent).detail
       if (!activePlan) return
@@ -174,21 +223,8 @@ export function ChatPanel() {
     const handleRevisePlan = (e: Event) => {
       const { reason, newTasks } = (e as CustomEvent).detail
       if (!activePlan) return
-      const newItems = (newTasks || []).map((t: { title: string; subtasks?: string[]; parallel?: boolean }) => ({
-        id: crypto.randomUUID(),
-        title: t.title,
-        status: 'pending' as const,
-        parallel: t.parallel || false,
-        subTodos: (t.subtasks || []).map((s: string) => ({
-          id: crypto.randomUUID(),
-          title: s,
-          status: 'pending' as const
-        })),
-        failedAttempts: [],
-        createdAt: Date.now()
-      }))
       updateTodoPlan(activePlan.id, {
-        items: newItems,
+        items: buildPlanItems(newTasks || []),
         revision: (activePlan.revision || 0) + 1,
         revisionReason: reason
       })
@@ -204,19 +240,27 @@ export function ChatPanel() {
       updateTodoPlan(activePlan.id, { items })
     }
 
-    window.addEventListener('acnoryx:create-plan', handleCreatePlan)
-    window.addEventListener('acnoryx:update-task', handleUpdateTask)
-    window.addEventListener('acnoryx:revise-plan', handleRevisePlan)
-    window.addEventListener('acnoryx:spawn-subagent', handleSpawnSubagent)
-
     const handleSaveGlobalMemory = (e: Event) => {
       const { key, content } = (e as CustomEvent).detail
       addGlobalMemory({ id: crypto.randomUUID(), key, value: content, conversationId: '', createdAt: Date.now(), scope: 'global' })
     }
+
+    window.addEventListener('acnoryx:create-plan', handleCreatePlan)
+    window.addEventListener('acnoryx:update-plan', handleUpdatePlan)
+    window.addEventListener('acnoryx:add-plan-item', handleAddPlanItem)
+    window.addEventListener('acnoryx:update-plan-item', handleUpdatePlanItem)
+    window.addEventListener('acnoryx:remove-plan-item', handleRemovePlanItem)
+    window.addEventListener('acnoryx:update-task', handleUpdateTask)
+    window.addEventListener('acnoryx:revise-plan', handleRevisePlan)
+    window.addEventListener('acnoryx:spawn-subagent', handleSpawnSubagent)
     window.addEventListener('acnoryx:save-global-memory', handleSaveGlobalMemory)
 
     return () => {
       window.removeEventListener('acnoryx:create-plan', handleCreatePlan)
+      window.removeEventListener('acnoryx:update-plan', handleUpdatePlan)
+      window.removeEventListener('acnoryx:add-plan-item', handleAddPlanItem)
+      window.removeEventListener('acnoryx:update-plan-item', handleUpdatePlanItem)
+      window.removeEventListener('acnoryx:remove-plan-item', handleRemovePlanItem)
       window.removeEventListener('acnoryx:update-task', handleUpdateTask)
       window.removeEventListener('acnoryx:revise-plan', handleRevisePlan)
       window.removeEventListener('acnoryx:spawn-subagent', handleSpawnSubagent)
@@ -294,12 +338,6 @@ export function ChatPanel() {
     // --- Auto-rename on first message (fire-and-forget, parallel with agent) ---
     // Moved to after first reply — see below in the agent loop final message section
 
-    // --- LLM-based mode detection ---
-    // Run in parallel with early setup (non-blocking), then apply before agent loop starts
-    const modeDetectionPromise = detectConversationMode(
-      providerConfig.baseUrl, providerConfig.provider, providerConfig.model, content
-    )
-
     setIsStreaming(true)
     setIsThinking(true)
     setThinkingContent('')
@@ -318,8 +356,27 @@ export function ChatPanel() {
       } catch { /* proceed without workspace — safePath will surface the error per-tool */ }
     }
 
+    // Auto-detect context length if not already known
+    let effectiveDetectedCtx = providerConfig.detectedContextWindow
+    if (!effectiveDetectedCtx && providerConfig.model) {
+      try {
+        const caps = await fetchModelCapabilities(providerConfig.baseUrl, providerConfig.provider, providerConfig.model)
+        if (caps.contextLength) {
+          effectiveDetectedCtx = caps.contextLength
+          // Persist to store so future sends don't re-fetch
+          useAppStore.getState().setProviderConfig({
+            detectedContextWindow: caps.contextLength,
+            supportsTools: caps.supportsTools,
+            supportsImages: caps.supportsImages
+          })
+        }
+      } catch { /* ignore — will fall back to 32768 */ }
+    }
+
     // Build system prompt with context
     const enabledTools = toolConfigs.filter((tc) => tc.enabled).map((tc) => tc.name)
+    const ctxLimit = providerConfig.contextWindow ?? effectiveDetectedCtx ?? 32768
+    const estTokens = Math.ceil(currentMessages.reduce((a, m) => a + m.content.length + (m.thinking?.length || 0), 0) / 3)
     const systemPrompt = buildSystemPrompt({
       workspacePath: effectiveWorkspace,
       permissions: workspacePermissions,
@@ -327,40 +384,20 @@ export function ChatPanel() {
       enabledTools,
       supportsTools: providerConfig.supportsTools,
       language: i18n.language,
-      osPlatform: navigator.platform
+      osPlatform: navigator.platform,
+      contextUsed: estTokens,
+      contextTotal: ctxLimit
     })
 
     // Agent loop
     let iteration = 0
     let shouldContinue = true
     let noToolNudgeCount = 0
-    let totalToolsExecuted = 0 // tracks how many tools ran in this session
-    const collectedSources: { url: string; title: string }[] = [] // browser source citations
-    let usedBrowserTools = false // track if browser/search tools were used
-    const sessionBrowserTabIds: string[] = [] // track tabs opened this session
+    let totalToolsExecuted = 0
+    const collectedSources: { url: string; title: string }[] = []
+    let usedBrowserTools = false
+    const sessionBrowserTabIds: string[] = []
 
-    // Apply mode detection result (LLM call started in parallel earlier)
-    const currentType = activeConversation?.type ?? 'chat'
-    try {
-      const detectedMode = await modeDetectionPromise
-      if (detectedMode && detectedMode !== currentType) {
-        if (executionMode === 'auto') {
-          // Auto mode → switch immediately
-          updateConversation(activeConversationId, { type: detectedMode })
-        } else {
-          // Ask mode → show banner and wait for user decision
-          const accepted = await new Promise<boolean>((resolve) => {
-            setPendingModeSwitch({ detected: detectedMode, current: currentType, resolve })
-          })
-          setPendingModeSwitch(null)
-          if (accepted) {
-            updateConversation(activeConversationId, { type: detectedMode })
-          }
-        }
-      }
-    } catch { /* detection failed silently — keep current type */ }
-
-    // Heuristic: does the response suggest the agent still has work to do?
     const looksLikeIncompleteTask = (content: string): boolean => {
       const lower = content.toLowerCase().trim()
       // Explicit completion signals → treat as done
@@ -472,7 +509,7 @@ export function ChatPanel() {
             })
           },
           abortController.signal,
-          { ...apiOptions, contextWindow: providerConfig.contextWindow }
+          { ...apiOptions, contextWindow: providerConfig.contextWindow ?? effectiveDetectedCtx ?? undefined }
         )
       } catch (err) {
         const chatError = classifyError(err as Error)
@@ -509,7 +546,19 @@ export function ChatPanel() {
       if (iteration === 1) {
         const convForRename = useAppStore.getState().conversations.find((c) => c.id === activeConversationId)
         const firstUserMsg = currentMessages.find((m) => m.role === 'user')
-        if (convForRename && firstUserMsg && convForRename.title.startsWith(t('chat.newChat')) && providerConfig.model) {
+        // Check both English and translated variants for "New chat"
+        const isDefaultTitle = convForRename?.title.match(/^(New chat|Cuộc trò chuyện mới)/i)
+          || convForRename?.title.startsWith(t('chat.newChat'))
+        if (convForRename && firstUserMsg && isDefaultTitle && providerConfig.model) {
+          // Show a visible agent step for naming
+          const namingStepId = crypto.randomUUID()
+          addAgentStep({
+            id: namingStepId,
+            type: 'subagent',
+            label: t('chat.namingConversation', { defaultValue: 'Naming conversation...' }),
+            status: 'running',
+            timestamp: Date.now()
+          })
           const lang = i18n.language === 'vi' ? 'Vietnamese' : 'English'
           generateChatTitle(
             providerConfig.baseUrl, providerConfig.provider, providerConfig.model,
@@ -519,7 +568,10 @@ export function ChatPanel() {
             if (trimmed && !trimmed.toLowerCase().startsWith('new chat')) {
               useAppStore.getState().updateConversation(activeConversationId, { title: trimmed })
             }
-          }).catch(() => { /* ignore */ })
+            useAppStore.getState().updateAgentStep(namingStepId, { status: 'done', detail: trimmed || undefined })
+          }).catch(() => {
+            useAppStore.getState().updateAgentStep(namingStepId, { status: 'error' })
+          })
         }
       }
 
@@ -786,16 +838,10 @@ export function ChatPanel() {
     setIsThinking(false)
   }
 
-  // Conversation type selector
-  const handleSetConversationType = (type: ConversationType) => {
-    if (!activeConversationId) return
-    updateConversation(activeConversationId, { type })
-  }
-
   // Context estimation
   const totalChars = messages.reduce((acc, m) => acc + m.content.length + (m.thinking?.length || 0), 0)
   const estimatedTokens = Math.ceil(totalChars / 3)
-  const contextLimit = providerConfig.contextWindow ?? 32768
+  const contextLimit = providerConfig.contextWindow ?? providerConfig.detectedContextWindow ?? 32768
   const contextPercent = Math.min(100, Math.round((estimatedTokens / contextLimit) * 100))
   const isNearLimit = contextPercent > 80
 
@@ -826,7 +872,7 @@ export function ChatPanel() {
   if (activeConversation && messages.length === 0) {
     return (
       <div className={styles.panel}>
-        {activePlan && <TodoPanel plan={activePlan} />}
+        {activePlan && activePlan.items.length > 0 && <TodoPanel plan={activePlan} />}
         <div className={styles.welcome}>
           <div className={styles.welcomeLogo}>
             <Text as="h1" size="2xl" weight="bold" color="primary">Acnoryx</Text>
@@ -834,27 +880,6 @@ export function ChatPanel() {
           <Text as="p" size="lg" color="secondary" align="center">
             {t('chat.welcomeMessage')}
           </Text>
-          {/* Conversation type selector */}
-          <div className={styles.typeSelector}>
-            <button
-              className={`${styles.typeBtn} ${activeConversation.type === 'chat' || !activeConversation.type ? styles.typeBtnActive : ''}`}
-              onClick={() => handleSetConversationType('chat')}
-            >
-              <MessageSquare size={14} /> {t('chat.typeChat')}
-            </button>
-            <button
-              className={`${styles.typeBtn} ${activeConversation.type === 'research' ? styles.typeBtnActive : ''}`}
-              onClick={() => handleSetConversationType('research')}
-            >
-              <Search size={14} /> {t('chat.typeResearch')}
-            </button>
-            <button
-              className={`${styles.typeBtn} ${activeConversation.type === 'coding' ? styles.typeBtnActive : ''}`}
-              onClick={() => handleSetConversationType('coding')}
-            >
-              <Code size={14} /> {t('chat.typeCoding')}
-            </button>
-          </div>
           <div className={styles.welcomeHints}>
             <Text size="sm" color="tertiary">{t('chat.welcomeHint')}</Text>
           </div>
@@ -875,10 +900,28 @@ export function ChatPanel() {
   }
 
   if (!activeConversation) {
+    const handleStart = () => {
+      const newConv = {
+        id: crypto.randomUUID(),
+        title: `${t('chat.newChat')} ${conversations.length + 1}`,
+        messages: [],
+        createdAt: Date.now(),
+        updatedAt: Date.now()
+      }
+      addConversation(newConv)
+    }
+
     return (
       <div className={styles.panel}>
-        <div className={styles.empty}>
-          <Text size="md" color="tertiary">{t('chat.startMessage')}</Text>
+        <div className={styles.landingEmpty}>
+          <div className={styles.landingLottie}>
+            <Lottie animationData={logoAnimation} loop style={{ width: 160, height: 160 }} />
+          </div>
+          <Text as="h1" size="2xl" weight="bold" color="primary" align="center">Acnoryx</Text>
+          <Text size="md" color="secondary" align="center">{t('chat.readyMessage')}</Text>
+          <Button variant="primary" onClick={handleStart} style={{ marginTop: 8 }}>
+            {t('chat.startButton')}
+          </Button>
         </div>
       </div>
     )
@@ -886,12 +929,12 @@ export function ChatPanel() {
 
   return (
     <div className={styles.panel}>
-      {activePlan && <TodoPanel plan={activePlan} />}
+      {activePlan && activePlan.items.length > 0 && <TodoPanel plan={activePlan} />}
 
       {/* Chat title header */}
       <ChatTitleHeader
         title={activeConversation.title}
-        onRename={(newTitle) => updateConversation(activeConversationId, { title: newTitle, updatedAt: Date.now() })}
+        onRename={(newTitle) => activeConversationId && updateConversation(activeConversationId, { title: newTitle, updatedAt: Date.now() })}
       />
 
       {/* Context bar — compact button only visible when there's enough history to compact */}
@@ -981,42 +1024,36 @@ export function ChatPanel() {
       </div>
 
       {/* Agent steps — pinned above input, collapsed by default, expands while streaming */}
-      {agentSteps.length > 0 && (
+      {agentSteps.filter((s: AgentStep) => s.type !== 'thinking').length > 0 && (
         <div className={styles.stepsPanel}>
           <button className={styles.stepsToggle} onClick={() => setStepsCollapsed((v) => !v)}>
             <Zap size={12} />
-            <span>{t('chat.agentSteps')} ({agentSteps.filter((s: AgentStep) => s.status === 'done').length}/{agentSteps.length})</span>
+            <span>{t('chat.agentSteps')} ({agentSteps.filter((s: AgentStep) => s.type !== 'thinking' && s.status === 'done').length}/{agentSteps.filter((s: AgentStep) => s.type !== 'thinking').length})</span>
             <ChevronDown size={12} className={stepsCollapsed ? styles.rotated : ''} />
           </button>
           {!stepsCollapsed && (
             <div className={styles.stepsList} ref={(el) => { if (el) el.scrollTop = el.scrollHeight }}>
-              {agentSteps.map((step: AgentStep) => (
+              {agentSteps.filter((s: AgentStep) => s.type !== 'thinking').map((step: AgentStep) => (
                 <div key={step.id} className={`${styles.stepItem} ${styles[`step_${step.status}`]} ${step.status === 'running' ? styles.stepItemActive : ''}`}>
                   <div className={styles.stepHeader}>
                     {step.status === 'done' ? <Check size={10} /> : step.status === 'error' ? <AlertCircle size={10} /> : <Zap size={10} className={styles.stepRunning} />}
                     <span className={styles.stepLabel}>{step.label}</span>
                     {step.detail && <span className={styles.stepDetail}>{step.detail}</span>}
-                    {step.subTasks && step.subTasks.length > 0 && (
+                    {step.subAgentTask && step.subAgentTask.toolSteps.length > 0 && (
                       <button className={styles.subTaskToggle} onClick={(e) => { e.stopPropagation(); const el = (e.currentTarget.parentElement?.nextElementSibling as HTMLElement); if (el) el.style.display = el.style.display === 'none' ? 'block' : 'none' }}>
                         <ChevronDown size={10} />
                       </button>
                     )}
                   </div>
-                  {step.subTasks && step.subTasks.length > 0 && (
+                  {step.subAgentTask && step.subAgentTask.toolSteps.length > 0 && (
                     <div className={styles.subTasksList}>
-                      {step.subTasks.map((sub) => (
+                      {step.subAgentTask.toolSteps.map((sub) => (
                         <div key={sub.id} className={`${styles.subTaskItem} ${styles[`step_${sub.status}`]}`}>
                           <span className={styles.subTaskLabel}>
                             {sub.status === 'done' ? <Check size={8} /> : sub.status === 'error' ? <AlertCircle size={8} /> : <Zap size={8} className={styles.stepRunning} />}
                             {sub.label}
                           </span>
-                          {sub.thinking && (
-                            <details className={styles.subTaskThinking}>
-                              <summary>{t('chat.thinking')}</summary>
-                              <pre>{sub.thinking}</pre>
-                            </details>
-                          )}
-                          {sub.result && <span className={styles.subTaskResult}>{sub.result.slice(0, 100)}</span>}
+                          {sub.detail && <span className={styles.subTaskResult}>{sub.detail.slice(0, 100)}</span>}
                         </div>
                       ))}
                     </div>
@@ -1040,24 +1077,6 @@ export function ChatPanel() {
           onApprove={handleApprove}
           onDeny={handleDeny}
         />
-      )}
-
-      {/* Mode switch banner — shown in "ask" execution mode when LLM detects different intent */}
-      {pendingModeSwitch && (
-        <div className={styles.modeSwitchBanner}>
-          <span className={styles.modeSwitchText}>
-            {t('chat.modeSwitchPrompt', {
-              from: t(`chat.type${pendingModeSwitch.current.charAt(0).toUpperCase() + pendingModeSwitch.current.slice(1)}`),
-              to: t(`chat.type${pendingModeSwitch.detected.charAt(0).toUpperCase() + pendingModeSwitch.detected.slice(1)}`)
-            })}
-          </span>
-          <button className={styles.modeSwitchAccept} onClick={() => pendingModeSwitch.resolve(true)}>
-            {t('chat.modeSwitchAccept')}
-          </button>
-          <button className={styles.modeSwitchDecline} onClick={() => pendingModeSwitch.resolve(false)}>
-            {t('chat.modeSwitchDecline')}
-          </button>
-        </div>
       )}
 
       {/* Screenshot modal */}

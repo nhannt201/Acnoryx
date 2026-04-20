@@ -1,8 +1,47 @@
 import { app, shell, BrowserWindow, ipcMain, dialog } from 'electron'
-import { join } from 'path'
-import { mkdirSync, readdirSync, readFileSync, statSync } from 'fs'
+import { join, relative } from 'path'
+import { mkdirSync, readdirSync, readFileSync, statSync, copyFileSync, existsSync } from 'fs'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { registerToolHandlers } from './toolHandlers'
+
+/** Recursively copy a directory, sending progress events over IPC to the renderer */
+function copyDirWithProgress(
+  src: string,
+  dest: string,
+  win: BrowserWindow,
+  counter: { done: number; total: number }
+) {
+  mkdirSync(dest, { recursive: true })
+  for (const entry of readdirSync(src, { withFileTypes: true })) {
+    const srcPath = join(src, entry.name)
+    const destPath = join(dest, entry.name)
+    if (entry.isDirectory()) {
+      copyDirWithProgress(srcPath, destPath, win, counter)
+    } else {
+      try {
+        copyFileSync(srcPath, destPath)
+      } catch { /* skip unreadable */ }
+      counter.done++
+      win.webContents.send('migration:progress', { done: counter.done, total: counter.total })
+    }
+  }
+}
+
+/** Count all files in a directory recursively */
+function countFiles(dir: string): number {
+  if (!existsSync(dir)) return 0
+  let count = 0
+  try {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isDirectory()) {
+        count += countFiles(join(dir, entry.name))
+      } else {
+        count++
+      }
+    }
+  } catch { /* skip */ }
+  return count
+}
 
 function createWindow(): void {
   const mainWindow = new BrowserWindow({
@@ -79,12 +118,29 @@ function createWindow(): void {
     return result.filePaths[0]
   })
 
-  // Get/create a per-conversation workspace under ~/.acnoryx/workspaces/<convId>
+  // Get/create a per-conversation workspace under <root>/workspaces/<convId>
+  // Also creates a history/ subfolder inside each workspace
   ipcMain.handle('app:ensureConversationWorkspace', (_, convId: string, customRoot?: string) => {
     const root = customRoot || join(app.getPath('home'), '.acnoryx')
     const base = join(root, 'workspaces', convId)
     mkdirSync(base, { recursive: true })
+    mkdirSync(join(base, 'history'), { recursive: true })
     return base
+  })
+
+  // Migrate data from oldRoot to newRoot with IPC progress events
+  ipcMain.handle('app:migrateRootDir', async (_, oldRoot: string, newRoot: string) => {
+    mkdirSync(newRoot, { recursive: true })
+    const total = countFiles(oldRoot)
+    if (total === 0) return { success: true, moved: 0 }
+    const counter = { done: 0, total }
+    mainWindow.webContents.send('migration:progress', { done: 0, total })
+    try {
+      copyDirWithProgress(oldRoot, newRoot, mainWindow, counter)
+      return { success: true, moved: counter.done }
+    } catch (err) {
+      return { success: false, error: String(err) }
+    }
   })
 
   // Get root Acnoryx directory (~/.acnoryx)

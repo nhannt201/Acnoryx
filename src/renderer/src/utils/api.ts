@@ -52,12 +52,15 @@ export async function fetchModels(baseUrl: string, provider: 'ollama' | 'lmstudi
 }
 
 /**
- * Check if a model supports tool/function calling.
- * For Ollama: uses /api/show to check capabilities array.
- * For LM Studio: assumes no native tool support (uses prompt-based).
+ * Detect all capabilities for a model in one call.
+ * Returns { supportsTools, supportsImages, contextLength }
  */
-export async function checkModelToolSupport(baseUrl: string, provider: 'ollama' | 'lmstudio', model: string): Promise<boolean> {
-  if (!model) return false
+export async function fetchModelCapabilities(
+  baseUrl: string,
+  provider: 'ollama' | 'lmstudio',
+  model: string
+): Promise<{ supportsTools: boolean; supportsImages: boolean; contextLength: number | null }> {
+  if (!model) return { supportsTools: false, supportsImages: false, contextLength: null }
   const url = baseUrl.replace(/\/+$/, '')
 
   if (provider === 'ollama') {
@@ -66,79 +69,76 @@ export async function checkModelToolSupport(baseUrl: string, provider: 'ollama' 
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ model }),
-        signal: AbortSignal.timeout(5000)
+        signal: AbortSignal.timeout(6000)
       })
-      if (!res.ok) return false
+      if (!res.ok) return { supportsTools: false, supportsImages: false, contextLength: null }
       const data = await res.json()
       const capabilities: string[] = data.capabilities || []
-      return capabilities.includes('tools')
+      const supportsTools = capabilities.includes('tools')
+      const supportsImages = capabilities.includes('vision') || capabilities.includes('insert')
+
+      // Detect context length
+      const params: string = data.parameters || ''
+      const numCtxMatch = params.match(/num_ctx\s+(\d+)/i)
+      let contextLength: number | null = null
+      if (numCtxMatch) {
+        contextLength = parseInt(numCtxMatch[1], 10)
+      } else {
+        const info = data.model_info || {}
+        const ctxLen =
+          info['general.context_length'] ??
+          info['llama.context_length'] ??
+          info['gemma.context_length'] ??
+          info['qwen2.context_length'] ??
+          info['phi3.context_length'] ??
+          null
+        if (ctxLen) contextLength = Number(ctxLen)
+      }
+
+      return { supportsTools, supportsImages, contextLength }
     } catch {
-      return false
+      return { supportsTools: false, supportsImages: false, contextLength: null }
     }
   }
 
-  // LM Studio: no standard way to check, default to false
-  return false
+  // LM Studio: check extended model endpoint
+  try {
+    const res = await fetch(`${url}/v1/models/${encodeURIComponent(model)}`, {
+      signal: AbortSignal.timeout(4000)
+    })
+    if (res.ok) {
+      const data = await res.json()
+      return {
+        supportsTools: true, // LM Studio generally supports tool calling
+        supportsImages: !!(data.modalities?.includes('image') || data.capabilities?.includes('vision')),
+        contextLength: data.context_length ? Number(data.context_length) : null
+      }
+    }
+  } catch { /* ignore */ }
+  return { supportsTools: true, supportsImages: false, contextLength: null }
+}
+
+/**
+ * Check if a model supports tool/function calling.
+ * For Ollama: uses /api/show to check capabilities array.
+ * For LM Studio: assumes no native tool support (uses prompt-based).
+ */
+export async function checkModelToolSupport(baseUrl: string, provider: 'ollama' | 'lmstudio', model: string): Promise<boolean> {
+  const caps = await fetchModelCapabilities(baseUrl, provider, model)
+  return caps.supportsTools
 }
 
 /**
  * Detect the context window size supported by the model.
- * For Ollama: reads num_ctx from modelfile parameters, then model_info context_length.
- * For LM Studio: returns null (not available in standard API).
+ * Delegates to fetchModelCapabilities for a single API call.
  */
 export async function fetchModelContextWindow(
   baseUrl: string,
   provider: 'ollama' | 'lmstudio',
   model: string
 ): Promise<number | null> {
-  if (!model) return null
-  const url = baseUrl.replace(/\/+$/, '')
-
-  if (provider === 'ollama') {
-    try {
-      const res = await fetch(`${url}/api/show`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model }),
-        signal: AbortSignal.timeout(5000)
-      })
-      if (!res.ok) return null
-      const data = await res.json()
-
-      // Check explicit num_ctx override in modelfile parameters
-      const params: string = data.parameters || ''
-      const numCtxMatch = params.match(/num_ctx\s+(\d+)/i)
-      if (numCtxMatch) return parseInt(numCtxMatch[1], 10)
-
-      // Fall back to model_info native context length
-      const info = data.model_info || {}
-      const ctxLen =
-        info['general.context_length'] ??
-        info['llama.context_length'] ??
-        info['gemma.context_length'] ??
-        info['qwen2.context_length'] ??
-        info['phi3.context_length'] ??
-        null
-      if (ctxLen) return Number(ctxLen)
-
-      return null
-    } catch {
-      return null
-    }
-  }
-
-  // LM Studio: try extended model info
-  try {
-    const res = await fetch(`${url}/v1/models/${encodeURIComponent(model)}`, {
-      signal: AbortSignal.timeout(3000)
-    })
-    if (!res.ok) return null
-    const data = await res.json()
-    if (data.context_length) return Number(data.context_length)
-    return null
-  } catch {
-    return null
-  }
+  const caps = await fetchModelCapabilities(baseUrl, provider, model)
+  return caps.contextLength
 }
 
 export async function sendChatMessage(

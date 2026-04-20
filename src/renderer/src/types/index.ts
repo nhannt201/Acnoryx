@@ -7,6 +7,7 @@ export interface ProviderConfig {
   baseUrl: string
   model: string
   supportsTools?: boolean
+  supportsImages?: boolean
   contextWindow?: number
   detectedContextWindow?: number
 }
@@ -30,6 +31,8 @@ export interface ChatMessage {
   isStreaming?: boolean
   attachments?: FileAttachment[]
   error?: ChatError
+  /** Sub-agent that produced this message */
+  subAgentId?: string
 }
 
 export interface ChatError {
@@ -44,8 +47,9 @@ export interface Conversation {
   messages: ChatMessage[]
   createdAt: number
   updatedAt: number
-  type?: ConversationType
   workspacePath?: string
+  /** Compact summaries for freed context */
+  compactSummaries?: string[]
 }
 
 export interface ModelInfo {
@@ -53,6 +57,8 @@ export interface ModelInfo {
   size?: string
   modified?: string
   supportsTools?: boolean
+  supportsImages?: boolean
+  contextLength?: number
 }
 
 export interface BrowserTab {
@@ -61,7 +67,8 @@ export interface BrowserTab {
   title: string
 }
 
-// Todo / Plan
+// ─── Plan / Todo ───────────────────────────────────────────────
+
 export type TodoStatus = 'pending' | 'in-progress' | 'done' | 'error' | 'skipped'
 
 export interface FailedAttempt {
@@ -71,35 +78,37 @@ export interface FailedAttempt {
   timestamp: number
 }
 
-export interface SubTodo {
+export interface PlanItem {
   id: string
   title: string
   status: TodoStatus
-}
-
-export interface TodoItem {
-  id: string
-  title: string
-  status: TodoStatus
-  subTodos: SubTodo[]
+  /** Nested sub-plans (unlimited depth) */
+  children: PlanItem[]
   parallel?: boolean
-  dependsOn?: number[]
+  dependsOn?: string[]
   failedAttempts: FailedAttempt[]
   statusMessage?: string
   createdAt: number
 }
 
-export interface TodoPlan {
+export interface Plan {
   id: string
   title: string
-  items: TodoItem[]
+  items: PlanItem[]
   createdAt: number
   conversationId: string
   revision?: number
   revisionReason?: string
+  completed?: boolean
 }
 
-// Workspace permissions
+// Keep legacy aliases for backward compat during migration
+export type SubTodo = PlanItem
+export type TodoItem = PlanItem
+export type TodoPlan = Plan
+
+// ─── Workspace permissions ─────────────────────────────────────
+
 export type ExecutionMode = 'auto' | 'ask'
 
 export interface WorkspacePermissions {
@@ -116,7 +125,8 @@ export const DEFAULT_WORKSPACE_PERMISSIONS: WorkspacePermissions = {
   delete: false
 }
 
-// Memory management
+// ─── Memory ────────────────────────────────────────────────────
+
 export interface MemoryEntry {
   id: string
   key: string
@@ -126,19 +136,66 @@ export interface MemoryEntry {
   scope: 'global' | 'conversation'
 }
 
-// Sub-agent tracking
+// ─── Sub-Agent System ──────────────────────────────────────────
+
+/**
+ * Sub-agent types:
+ * - system: runs automatically (ConversationName, Analytic)
+ * - llm: exposed as a tool the LLM can invoke
+ */
+export type SubAgentCategory = 'system' | 'llm'
+
+export type SubAgentType =
+  | 'analytic'
+  | 'conversation_name'
+  | 'plan'
+  | 'search_message'
+  | 'compact'
+  | 'memory'
+  | 'history'
+  | 'summary_web'
+  | 'research'
+  | 'browser'
+  | 'workspace'
+  | 'folder'
+
+export interface SubAgentDefinition {
+  type: SubAgentType
+  category: SubAgentCategory
+  label: string
+  description: string
+  /** Which MCP tools this sub-agent has access to */
+  allowedTools: string[]
+  /** System prompt specific to this sub-agent */
+  systemPrompt: string
+}
+
 export interface SubAgentTask {
   id: string
-  parentStepId: string
-  type: 'search' | 'summarize' | 'browse' | 'analyze'
+  parentStepId?: string
+  type: SubAgentType
   label: string
   status: 'running' | 'done' | 'error'
+  /** Tool calls executed inside this sub-agent */
+  toolSteps: SubAgentToolStep[]
   thinking?: string
   result?: string
   timestamp: number
+  duration?: number
+  collapsed?: boolean
 }
 
-// Agent / Tool calls
+export interface SubAgentToolStep {
+  id: string
+  toolName: string
+  label: string
+  status: 'running' | 'done' | 'error'
+  detail?: string
+  timestamp: number
+}
+
+// ─── Agent / Tool calls ────────────────────────────────────────
+
 export interface ToolCall {
   id: string
   name: string
@@ -159,10 +216,8 @@ export interface PendingToolApproval {
   status: ToolApprovalStatus
 }
 
-// Conversation classification
-export type ConversationType = 'chat' | 'research' | 'coding'
+// ─── Agent step tracking ───────────────────────────────────────
 
-// Agent step tracking (what the agent is doing)
 export interface AgentStep {
   id: string
   type: 'tool' | 'thinking' | 'planning' | 'browser' | 'terminal' | 'search' | 'subagent'
@@ -170,11 +225,12 @@ export interface AgentStep {
   status: 'running' | 'done' | 'error'
   timestamp: number
   detail?: string
-  subTasks?: SubAgentTask[]
+  subAgentTask?: SubAgentTask
   collapsed?: boolean
 }
 
-// Queued message (sent while agent is running)
+// ─── Queued message ────────────────────────────────────────────
+
 export interface QueuedMessage {
   id: string
   content: string
@@ -182,20 +238,31 @@ export interface QueuedMessage {
   timestamp: number
 }
 
-// Tool configuration (user can enable/disable tools)
+// ─── Tool configuration ────────────────────────────────────────
+
 export interface ToolConfig {
   name: string
   label: string
-  category: 'file' | 'terminal' | 'git' | 'browser' | 'memory' | 'planning' | 'search'
+  category: 'file' | 'folder' | 'terminal' | 'git' | 'browser' | 'memory' | 'planning' | 'search' | 'agent'
   enabled: boolean
   description: string
 }
 
-// Terminal output tracking
+// ─── Terminal output ───────────────────────────────────────────
+
 export interface TerminalEntry {
   id: string
   command: string
   output: string
   timestamp: number
   exitCode?: number
+}
+
+// ─── Context usage ─────────────────────────────────────────────
+
+export interface ContextUsage {
+  usedTokens: number
+  totalTokens: number
+  percent: number
+  isNearLimit: boolean
 }

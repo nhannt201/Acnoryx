@@ -9,11 +9,11 @@ import {
   X
 } from 'lucide-react'
 import { useAppStore } from '@/stores/appStore'
-import type { TodoPlan, TodoItem as TodoItemType, TodoStatus, SubTodo } from '@/types'
+import type { Plan, PlanItem, TodoStatus } from '@/types'
 import styles from './TodoPanel.module.css'
 
 interface TodoPanelProps {
-  plan: TodoPlan
+  plan: Plan
 }
 
 export function TodoPanel({ plan }: TodoPanelProps) {
@@ -21,24 +21,33 @@ export function TodoPanel({ plan }: TodoPanelProps) {
   const updateTodoPlan = useAppStore((s) => s.updateTodoPlan)
   const removeTodoPlan = useAppStore((s) => s.removeTodoPlan)
 
-  const totalItems = plan.items.length
-  const doneItems = plan.items.filter((i) => i.status === 'done').length
-  const progress = totalItems > 0 ? Math.round((doneItems / totalItems) * 100) : 0
+  // Count all leaf items recursively
+  const countItems = (items: PlanItem[]): { total: number; done: number } =>
+    items.reduce((acc, item) => {
+      if (item.children.length > 0) {
+        const sub = countItems(item.children)
+        return { total: acc.total + sub.total, done: acc.done + sub.done }
+      }
+      return { total: acc.total + 1, done: acc.done + (item.status === 'done' ? 1 : 0) }
+    }, { total: 0, done: 0 })
 
+  const { total, done } = countItems(plan.items)
+  const progress = total > 0 ? Math.round((done / total) * 100) : 0
+
+  // Recursively update an item's status by id
   const updateItemStatus = (itemId: string, status: TodoStatus) => {
-    const items = plan.items.map((i) => (i.id === itemId ? { ...i, status } : i))
-    updateTodoPlan(plan.id, { items })
-  }
-
-  const updateSubTodoStatus = (itemId: string, subId: string, status: TodoStatus) => {
-    const items = plan.items.map((item) => {
-      if (item.id !== itemId) return item
-      const subTodos = item.subTodos.map((s) => (s.id === subId ? { ...s, status } : s))
-      // Auto-complete parent if all subs done
-      const allDone = subTodos.every((s) => s.status === 'done')
-      return { ...item, subTodos, status: allDone ? 'done' as TodoStatus : item.status }
-    })
-    updateTodoPlan(plan.id, { items })
+    const update = (items: PlanItem[]): PlanItem[] =>
+      items.map((item) => {
+        if (item.id === itemId) return { ...item, status }
+        if (item.children.length > 0) {
+          const newChildren = update(item.children)
+          // Auto-complete parent if all children done
+          const allDone = newChildren.every((c) => c.status === 'done')
+          return { ...item, children: newChildren, ...(allDone && item.children !== newChildren ? { status: 'done' as TodoStatus } : {}) }
+        }
+        return item
+      })
+    updateTodoPlan(plan.id, { items: update(plan.items) })
   }
 
   return (
@@ -61,11 +70,11 @@ export function TodoPanel({ plan }: TodoPanelProps) {
       {!collapsed && (
         <div className={styles.items}>
           {plan.items.map((item) => (
-            <TodoItemRow
+            <PlanItemRow
               key={item.id}
               item={item}
-              onStatusChange={(status) => updateItemStatus(item.id, status)}
-              onSubStatusChange={(subId, status) => updateSubTodoStatus(item.id, subId, status)}
+              depth={0}
+              onStatusChange={updateItemStatus}
             />
           ))}
         </div>
@@ -87,58 +96,56 @@ function StatusIcon({ status }: { status: TodoStatus }) {
   }
 }
 
-function TodoItemRow({
-  item,
-  onStatusChange,
-  onSubStatusChange
-}: {
-  item: TodoItemType
-  onStatusChange: (status: TodoStatus) => void
-  onSubStatusChange: (subId: string, status: TodoStatus) => void
-}) {
-  const [expanded, setExpanded] = useState(item.status === 'in-progress')
-  const hasSubs = item.subTodos.length > 0
-
-  const cycleStatus = (current: TodoStatus): TodoStatus => {
-    switch (current) {
-      case 'pending': return 'in-progress'
-      case 'in-progress': return 'done'
-      case 'done': return 'pending'
-      case 'error': return 'pending'
-      default: return 'pending'
-    }
+const cycleStatus = (current: TodoStatus): TodoStatus => {
+  switch (current) {
+    case 'pending': return 'in-progress'
+    case 'in-progress': return 'done'
+    case 'done': return 'pending'
+    case 'error': return 'pending'
+    default: return 'pending'
   }
+}
+
+function PlanItemRow({
+  item,
+  depth,
+  onStatusChange
+}: {
+  item: PlanItem
+  depth: number
+  onStatusChange: (itemId: string, status: TodoStatus) => void
+}) {
+  const [expanded, setExpanded] = useState(item.status === 'in-progress' || depth === 0)
+  const hasChildren = item.children.length > 0
 
   return (
-    <div className={`${styles.item} ${styles[`item_${item.status}`]}`}>
+    <div className={`${styles.item} ${styles[`item_${item.status}`]}`} style={{ paddingLeft: `${depth * 16}px` }}>
       <div className={styles.itemRow}>
-        {hasSubs && (
+        {hasChildren && (
           <button className={styles.expandBtn} onClick={() => setExpanded(!expanded)}>
             {expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
           </button>
         )}
-        <button className={styles.statusBtn} onClick={() => onStatusChange(cycleStatus(item.status))}>
+        <button className={styles.statusBtn} onClick={() => onStatusChange(item.id, cycleStatus(item.status))}>
           <StatusIcon status={item.status} />
         </button>
         <span className={`${styles.itemTitle} ${item.status === 'done' ? styles.itemDone : ''}`}>
           {item.title}
         </span>
+        {item.statusMessage && (
+          <span className={styles.statusMsg}>{item.statusMessage}</span>
+        )}
       </div>
 
-      {hasSubs && expanded && (
+      {hasChildren && expanded && (
         <div className={styles.subItems}>
-          {item.subTodos.map((sub) => (
-            <div key={sub.id} className={styles.subItem}>
-              <button
-                className={styles.statusBtn}
-                onClick={() => onSubStatusChange(sub.id, cycleStatus(sub.status))}
-              >
-                <StatusIcon status={sub.status} />
-              </button>
-              <span className={`${styles.subTitle} ${sub.status === 'done' ? styles.itemDone : ''}`}>
-                {sub.title}
-              </span>
-            </div>
+          {item.children.map((child) => (
+            <PlanItemRow
+              key={child.id}
+              item={child}
+              depth={depth + 1}
+              onStatusChange={onStatusChange}
+            />
           ))}
         </div>
       )}
