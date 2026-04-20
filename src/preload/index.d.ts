@@ -32,15 +32,16 @@ interface ToolsAPI {
   initWorkspace: (workspace: string, sourcePath?: string) => Promise<string>
   resetWorkspace: (workspace: string) => Promise<string>
   exportWorkspace: (workspace: string, targetPath: string) => Promise<string>
-  browserNavigate: (url: string) => Promise<string>
-  browserScreenshot: (fullPage: boolean) => Promise<string>
-  browserClick: (selector?: string, x?: number, y?: number) => Promise<string>
-  browserType: (selector: string | undefined, text: string, submit: boolean) => Promise<string>
-  browserExtract: (selector: string, attribute?: string) => Promise<string>
-  browserDom: (selector?: string) => Promise<string>
+  browserNavigate: (url: string, tabId?: string) => Promise<string>
+  browserScreenshot: (fullPage: boolean, tabId?: string) => Promise<string>
+  browserClick: (selector?: string, x?: number, y?: number, tabId?: string) => Promise<string>
+  browserType: (selector: string | undefined, text: string, submit: boolean, tabId?: string) => Promise<string>
+  browserExtract: (selector: string, attribute?: string, tabId?: string) => Promise<string>
+  browserDom: (selector?: string, tabId?: string) => Promise<string>
   browserNewTab: (url: string) => Promise<string>
   browserCloseTab: (tabId?: string) => Promise<string>
-  browserCrop: (x: number, y: number, width: number, height: number) => Promise<string>
+  browserActivateTab: (tabId: string) => Promise<string>
+  browserCrop: (x: number, y: number, width: number, height: number, tabId?: string) => Promise<string>
   webSearch: (query: string, engine: string, numResults: number) => Promise<string>
   webScrape: (url: string, maxLength: number) => Promise<string>
 }
@@ -57,6 +58,8 @@ declare global {
       getDefaultWorkspace: () => Promise<string>
       ensureConversationWorkspace: (convId: string, customRoot?: string | null) => Promise<string>
       getRootDir: () => Promise<string>
+      saveMessageAttachments: (workspacePath: string, messageId: string, attachments: Array<{ name: string; content?: string; dataUrl?: string }>) => Promise<Array<{ name: string; savedPath: string }> | { error: string }>
+      resetAppData: (customRoot?: string | null) => Promise<{ success: boolean; error?: string }>
       tools: ToolsAPI
     }
   }

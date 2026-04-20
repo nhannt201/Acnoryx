@@ -1,6 +1,6 @@
 import { app, shell, BrowserWindow, ipcMain, dialog } from 'electron'
-import { join, relative } from 'path'
-import { mkdirSync, readdirSync, readFileSync, statSync, copyFileSync, existsSync } from 'fs'
+import { dirname, join, relative, resolve } from 'path'
+import { mkdirSync, readdirSync, readFileSync, writeFileSync, unlinkSync, statSync, copyFileSync, existsSync, rmSync, renameSync, cpSync } from 'fs'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { registerToolHandlers } from './toolHandlers'
 
@@ -41,6 +41,69 @@ function countFiles(dir: string): number {
     }
   } catch { /* skip */ }
   return count
+}
+
+function safeResolve(basePath: string, childPath: string): string {
+  const resolvedBase = resolve(basePath)
+  const resolvedChild = resolve(basePath, childPath)
+  const rel = relative(resolvedBase, resolvedChild)
+  if (rel.startsWith('..') || resolve(rel) === rel) {
+    throw new Error('Path escapes workspace')
+  }
+  return resolvedChild
+}
+
+const WORKSPACE_META_DIRECTORIES = ['research', 'web-summaries', 'memory', 'attachments', 'file-history', 'browser-data'] as const
+const WORKSPACE_META_FILES = ['MEMORY.md', 'browser-history.json'] as const
+
+function moveOrMergeLegacyWorkspaceEntry(basePath: string, entryName: string) {
+  const legacySource = join(basePath, '.acnoryx', entryName)
+  const targetPath = join(basePath, entryName)
+  if (!existsSync(legacySource)) return
+
+  if (!existsSync(targetPath)) {
+    renameSync(legacySource, targetPath)
+    return
+  }
+
+  const sourceStat = statSync(legacySource)
+  const targetStat = statSync(targetPath)
+
+  if (sourceStat.isDirectory() && targetStat.isDirectory()) {
+    cpSync(legacySource, targetPath, { recursive: true, force: false, errorOnExist: false })
+    rmSync(legacySource, { recursive: true, force: true })
+    return
+  }
+
+  rmSync(legacySource, { recursive: true, force: true })
+}
+
+function ensureConversationWorkspaceStructure(basePath: string) {
+  mkdirSync(basePath, { recursive: true })
+
+  const legacyMetaDir = join(basePath, '.acnoryx')
+  if (existsSync(legacyMetaDir)) {
+    for (const dirName of WORKSPACE_META_DIRECTORIES) {
+      moveOrMergeLegacyWorkspaceEntry(basePath, dirName)
+    }
+    for (const fileName of WORKSPACE_META_FILES) {
+      moveOrMergeLegacyWorkspaceEntry(basePath, fileName)
+    }
+    rmSync(legacyMetaDir, { recursive: true, force: true })
+  }
+
+  for (const dirName of WORKSPACE_META_DIRECTORIES) {
+    mkdirSync(join(basePath, dirName), { recursive: true })
+  }
+
+  const memoryIndex = join(basePath, 'MEMORY.md')
+  const browserHistory = join(basePath, 'browser-history.json')
+  if (!existsSync(memoryIndex)) {
+    writeFileSync(memoryIndex, '# MEMORY\n\nPersistent workspace memory index.\n\n## Entries\n', 'utf8')
+  }
+  if (!existsSync(browserHistory)) {
+    writeFileSync(browserHistory, '[]', 'utf8')
+  }
 }
 
 function createWindow(): void {
@@ -119,12 +182,10 @@ function createWindow(): void {
   })
 
   // Get/create a per-conversation workspace under <root>/workspaces/<convId>
-  // Also creates a history/ subfolder inside each workspace
   ipcMain.handle('app:ensureConversationWorkspace', (_, convId: string, customRoot?: string) => {
     const root = customRoot || join(app.getPath('home'), '.acnoryx')
     const base = join(root, 'workspaces', convId)
-    mkdirSync(base, { recursive: true })
-    mkdirSync(join(base, 'history'), { recursive: true })
+    ensureConversationWorkspaceStructure(base)
     return base
   })
 
@@ -149,6 +210,153 @@ function createWindow(): void {
     mkdirSync(root, { recursive: true })
     return root
   })
+
+  // ─── Conversation disk persistence ──────────────────────────────────────────
+  // Conversations are saved as JSON files at <root>/history/<convId>.json
+  // This ensures data is not lost if Electron clears localStorage.
+
+  ipcMain.handle('app:saveConversation', (_, convId: string, data: object, customRoot?: string) => {
+    try {
+      const root = customRoot || join(app.getPath('home'), '.acnoryx')
+      const histDir = join(root, 'history')
+      mkdirSync(histDir, { recursive: true })
+      writeFileSync(join(histDir, `${convId}.json`), JSON.stringify(data), 'utf8')
+      return { success: true }
+    } catch (err) {
+      return { success: false, error: String(err) }
+    }
+  })
+
+  ipcMain.handle('app:loadConversations', (_, customRoot?: string) => {
+    try {
+      const root = customRoot || join(app.getPath('home'), '.acnoryx')
+      const histDir = join(root, 'history')
+      if (!existsSync(histDir)) return []
+      const conversations: object[] = []
+      for (const entry of readdirSync(histDir, { withFileTypes: true })) {
+        if (!entry.isFile() || !entry.name.endsWith('.json')) continue
+        try {
+          const raw = readFileSync(join(histDir, entry.name), 'utf8')
+          const parsed = JSON.parse(raw)
+          if (parsed && parsed.id) conversations.push(parsed)
+        } catch { /* skip malformed */ }
+      }
+      // Sort by updatedAt desc (most recent first)
+      conversations.sort((a: any, b: any) => (b.updatedAt || 0) - (a.updatedAt || 0))
+      return conversations
+    } catch {
+      return []
+    }
+  })
+
+  ipcMain.handle('app:deleteConversation', (_, convId: string, customRoot?: string) => {
+    try {
+      const root = customRoot || join(app.getPath('home'), '.acnoryx')
+      const filePath = join(root, 'history', `${convId}.json`)
+      if (existsSync(filePath)) unlinkSync(filePath)
+      return { success: true }
+    } catch (err) {
+      return { success: false, error: String(err) }
+    }
+  })
+
+  ipcMain.handle('app:searchConversations', (_, query: string, maxResults: number, customRoot?: string) => {
+    try {
+      const root = customRoot || join(app.getPath('home'), '.acnoryx')
+      const histDir = join(root, 'history')
+      if (!existsSync(histDir)) return []
+      const queryLower = query.toLowerCase()
+      const results: { convId: string; title: string; excerpt: string; timestamp: number }[] = []
+      for (const entry of readdirSync(histDir, { withFileTypes: true })) {
+        if (!entry.isFile() || !entry.name.endsWith('.json')) continue
+        if (results.length >= maxResults) break
+        try {
+          const raw = readFileSync(join(histDir, entry.name), 'utf8')
+          const conv = JSON.parse(raw)
+          if (!conv || !conv.id) continue
+          const titleMatch = (conv.title || '').toLowerCase().includes(queryLower)
+          let excerpt = ''
+          let msgTimestamp = conv.updatedAt || 0
+          if (Array.isArray(conv.messages)) {
+            for (const msg of conv.messages) {
+              if (msg.role === 'system') continue
+              if ((msg.content || '').toLowerCase().includes(queryLower)) {
+                excerpt = msg.content.slice(0, 150)
+                msgTimestamp = msg.timestamp || msgTimestamp
+                break
+              }
+            }
+          }
+          if (titleMatch || excerpt) {
+            results.push({ convId: conv.id, title: conv.title || 'Untitled', excerpt: excerpt || conv.title, timestamp: msgTimestamp })
+          }
+        } catch { /* skip */ }
+      }
+      return results
+    } catch {
+      return []
+    }
+  })
+
+  ipcMain.handle('app:saveMessageAttachments', (_, workspacePath: string, messageId: string, attachments: Array<{ name: string; content?: string; dataUrl?: string }>) => {
+    try {
+      if (!workspacePath || !messageId || !Array.isArray(attachments)) return []
+      ensureConversationWorkspaceStructure(workspacePath)
+      const baseDir = join(workspacePath, 'attachments', messageId)
+      mkdirSync(baseDir, { recursive: true })
+
+      const saved: Array<{ name: string; savedPath: string }> = []
+      for (const attachment of attachments) {
+        const normalizedName = String(attachment.name || '')
+          .replace(/\\/g, '/')
+          .split('/')
+          .filter((part) => part && part !== '.' && part !== '..')
+          .join('/')
+        if (!normalizedName) continue
+
+        const targetPath = safeResolve(baseDir, normalizedName)
+        mkdirSync(dirname(targetPath), { recursive: true })
+
+        if (typeof attachment.dataUrl === 'string' && attachment.dataUrl.startsWith('data:')) {
+          const commaIndex = attachment.dataUrl.indexOf(',')
+          if (commaIndex >= 0) {
+            const payload = attachment.dataUrl.slice(commaIndex + 1)
+            writeFileSync(targetPath, Buffer.from(payload, 'base64'))
+          }
+        } else {
+          writeFileSync(targetPath, attachment.content || '', 'utf8')
+        }
+
+        saved.push({
+          name: attachment.name,
+          savedPath: relative(workspacePath, targetPath).replace(/\\/g, '/')
+        })
+      }
+
+      return saved
+    } catch (err) {
+      return { error: String(err) }
+    }
+  })
+
+  ipcMain.handle('app:resetAppData', (_, customRoot?: string) => {
+    try {
+      const root = customRoot || join(app.getPath('home'), '.acnoryx')
+      const managedPaths = [
+        join(root, 'workspaces'),
+        join(root, 'history')
+      ]
+      for (const managedPath of managedPaths) {
+        if (existsSync(managedPath)) {
+          rmSync(managedPath, { recursive: true, force: true })
+        }
+      }
+      return { success: true }
+    } catch (err) {
+      return { success: false, error: String(err) }
+    }
+  })
+  // ─────────────────────────────────────────────────────────────────────────────
 
   // Open a folder in the OS file explorer
   ipcMain.handle('app:openFolder', (_, folderPath: string) => {

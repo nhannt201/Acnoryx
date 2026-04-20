@@ -19,6 +19,19 @@ const api = {
   ensureConversationWorkspace: (convId: string, customRoot?: string | null) => ipcRenderer.invoke('app:ensureConversationWorkspace', convId, customRoot),
   getRootDir: () => ipcRenderer.invoke('app:getRootDir'),
   migrateRootDir: (oldRoot: string, newRoot: string) => ipcRenderer.invoke('app:migrateRootDir', oldRoot, newRoot),
+  // Conversation disk persistence
+  saveConversation: (convId: string, data: object, customRoot?: string | null) =>
+    ipcRenderer.invoke('app:saveConversation', convId, data, customRoot),
+  loadConversations: (customRoot?: string | null) =>
+    ipcRenderer.invoke('app:loadConversations', customRoot),
+  deleteConversationFile: (convId: string, customRoot?: string | null) =>
+    ipcRenderer.invoke('app:deleteConversation', convId, customRoot),
+  searchConversations: (query: string, maxResults: number, customRoot?: string | null) =>
+    ipcRenderer.invoke('app:searchConversations', query, maxResults, customRoot),
+  saveMessageAttachments: (workspacePath: string, messageId: string, attachments: Array<{ name: string; content?: string; dataUrl?: string }>) =>
+    ipcRenderer.invoke('app:saveMessageAttachments', workspacePath, messageId, attachments),
+  resetAppData: (customRoot?: string | null) =>
+    ipcRenderer.invoke('app:resetAppData', customRoot),
   onMigrationProgress: (cb: (progress: { done: number; total: number }) => void) => {
     const handler = (_: Electron.IpcRendererEvent, progress: { done: number; total: number }) => cb(progress)
     ipcRenderer.on('migration:progress', handler)
@@ -51,6 +64,14 @@ const api = {
       ipcRenderer.invoke('tools:matchFiles', workspace, pattern, path),
     duplicateFile: (workspace: string | null, path: string) =>
       ipcRenderer.invoke('tools:duplicateFile', workspace, path),
+    readFileChunk: (workspace: string | null, path: string, startLine?: number, maxLines?: number) =>
+      ipcRenderer.invoke('tools:readFileChunk', workspace, path, startLine, maxLines),
+    summarizeFile: (workspace: string | null, path: string) =>
+      ipcRenderer.invoke('tools:summarizeFile', workspace, path),
+    listFileHistory: (workspace: string | null, path: string) =>
+      ipcRenderer.invoke('tools:listFileHistory', workspace, path),
+    restoreFileHistory: (workspace: string | null, path: string, snapshot: string) =>
+      ipcRenderer.invoke('tools:restoreFileHistory', workspace, path, snapshot),
     runCommand: (workspace: string | null, command: string, cwd?: string) =>
       ipcRenderer.invoke('tools:runCommand', workspace, command, cwd),
     saveMemory: (workspace: string | null, key: string, value: string) =>
@@ -70,24 +91,26 @@ const api = {
       ipcRenderer.invoke('tools:resetWorkspace', workspace),
     exportWorkspace: (workspace: string, targetPath: string) =>
       ipcRenderer.invoke('tools:exportWorkspace', workspace, targetPath),
-    browserNavigate: (url: string) =>
-      ipcRenderer.invoke('tools:browserNavigate', url),
-    browserScreenshot: (fullPage: boolean) =>
-      ipcRenderer.invoke('tools:browserScreenshot', fullPage),
-    browserClick: (selector?: string, x?: number, y?: number) =>
-      ipcRenderer.invoke('tools:browserClick', selector, x, y),
-    browserType: (selector: string | undefined, text: string, submit: boolean) =>
-      ipcRenderer.invoke('tools:browserType', selector, text, submit),
-    browserExtract: (selector: string, attribute?: string) =>
-      ipcRenderer.invoke('tools:browserExtract', selector, attribute),
-    browserDom: (selector?: string) =>
-      ipcRenderer.invoke('tools:browserDom', selector),
+    browserNavigate: (url: string, tabId?: string) =>
+      ipcRenderer.invoke('tools:browserNavigate', url, tabId),
+    browserScreenshot: (fullPage: boolean, tabId?: string) =>
+      ipcRenderer.invoke('tools:browserScreenshot', fullPage, tabId),
+    browserClick: (selector?: string, x?: number, y?: number, tabId?: string) =>
+      ipcRenderer.invoke('tools:browserClick', selector, x, y, tabId),
+    browserType: (selector: string | undefined, text: string, submit: boolean, tabId?: string) =>
+      ipcRenderer.invoke('tools:browserType', selector, text, submit, tabId),
+    browserExtract: (selector: string, attribute?: string, tabId?: string) =>
+      ipcRenderer.invoke('tools:browserExtract', selector, attribute, tabId),
+    browserDom: (selector?: string, tabId?: string) =>
+      ipcRenderer.invoke('tools:browserDom', selector, tabId),
     browserNewTab: (url: string) =>
       ipcRenderer.invoke('tools:browserNewTab', url),
     browserCloseTab: (tabId?: string) =>
       ipcRenderer.invoke('tools:browserCloseTab', tabId),
-    browserCrop: (x: number, y: number, width: number, height: number) =>
-      ipcRenderer.invoke('tools:browserCrop', x, y, width, height),
+    browserActivateTab: (tabId: string) =>
+      ipcRenderer.invoke('tools:browserActivateTab', tabId),
+    browserCrop: (x: number, y: number, width: number, height: number, tabId?: string) =>
+      ipcRenderer.invoke('tools:browserCrop', x, y, width, height, tabId),
     webSearch: (query: string, engine: string, numResults: number) =>
       ipcRenderer.invoke('tools:webSearch', query, engine, numResults),
     webScrape: (url: string, maxLength: number) =>

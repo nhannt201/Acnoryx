@@ -84,7 +84,7 @@ export async function executeTool(call: ToolCall, workspacePath: string | null):
  */
 export function toolRequiresPermission(toolName: string, permissions: WorkspacePermissions): boolean {
   // Read-only tools always allowed when read permission is granted
-  const readTools = ['read_file', 'list_directory', 'search_files', 'file_info', 'match_files', 'read_memory', 'read_global_memory', 'search_chat_history']
+  const readTools = ['read_file', 'read_file_chunk', 'list_directory', 'search_files', 'file_info', 'summarize_file', 'list_file_history', 'match_files', 'read_memory', 'read_global_memory', 'search_chat_messages', 'search_chat_history']
   if (readTools.includes(toolName)) return !permissions.read
 
   // Write tools
@@ -92,7 +92,7 @@ export function toolRequiresPermission(toolName: string, permissions: WorkspaceP
   if (writeTools.includes(toolName)) return !permissions.write
 
   // Edit tools
-  const editTools = ['update_file', 'move_file']
+  const editTools = ['update_file', 'move_file', 'restore_file_history']
   if (editTools.includes(toolName)) return !permissions.edit
 
   // Delete tools

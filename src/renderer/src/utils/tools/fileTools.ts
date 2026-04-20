@@ -82,9 +82,37 @@ export async function executeDuplicateFile(call: ToolCall, workspacePath: string
   return { toolCallId: call.id, name: call.name, result, success: true }
 }
 
+export async function executeReadFileChunk(call: ToolCall, workspacePath: string | null): Promise<ToolResult> {
+  const path = call.arguments.path as string
+  const startLine = (call.arguments.start_line as number) || undefined
+  const maxLines = (call.arguments.max_lines as number) || undefined
+  const result = await window.api.tools.readFileChunk(workspacePath, path, startLine, maxLines)
+  return { toolCallId: call.id, name: call.name, result, success: true }
+}
+
+export async function executeSummarizeFile(call: ToolCall, workspacePath: string | null): Promise<ToolResult> {
+  const path = call.arguments.path as string
+  const result = await window.api.tools.summarizeFile(workspacePath, path)
+  return { toolCallId: call.id, name: call.name, result, success: true }
+}
+
+export async function executeListFileHistory(call: ToolCall, workspacePath: string | null): Promise<ToolResult> {
+  const path = call.arguments.path as string
+  const result = await window.api.tools.listFileHistory(workspacePath, path)
+  return { toolCallId: call.id, name: call.name, result, success: true }
+}
+
+export async function executeRestoreFileHistory(call: ToolCall, workspacePath: string | null): Promise<ToolResult> {
+  const path = call.arguments.path as string
+  const snapshot = call.arguments.snapshot as string
+  const result = await window.api.tools.restoreFileHistory(workspacePath, path, snapshot)
+  return { toolCallId: call.id, name: call.name, result, success: true }
+}
+
 /** Map tool names to their executors */
 export const FILE_TOOLS: Record<string, (call: ToolCall, ws: string | null) => Promise<ToolResult>> = {
   read_file: executeReadFile,
+  read_file_chunk: executeReadFileChunk,
   write_file: executeWriteFile,
   update_file: executeUpdateFile,
   delete_file: executeDeleteFile,
@@ -93,6 +121,9 @@ export const FILE_TOOLS: Record<string, (call: ToolCall, ws: string | null) => P
   copy_file: executeCopyFile,
   move_file: executeMoveFile,
   file_info: executeFileInfo,
+  summarize_file: executeSummarizeFile,
+  list_file_history: executeListFileHistory,
+  restore_file_history: executeRestoreFileHistory,
   create_directory: executeCreateDirectory,
   match_files: executeMatchFiles,
   duplicate_file: executeDuplicateFile

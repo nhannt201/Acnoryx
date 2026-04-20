@@ -148,7 +148,7 @@ export function ProviderSetup() {
       baseUrl,
       model: selectedModel,
       supportsTools,
-      contextWindow: detectedContextWindow ?? 32768,
+      contextWindow: undefined,
       detectedContextWindow: detectedContextWindow ?? undefined
     })
     localStorage.setItem('acnoryx-setup-done', 'true')

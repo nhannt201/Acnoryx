@@ -2,11 +2,50 @@
 .chatHeader {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   padding: 0 var(--space-4);
   border-bottom: 1px solid var(--color-border-light);
   height: 44px;
   flex-shrink: 0;
   background: var(--color-bg);
+}
+
+.chatHeaderMain {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  flex: 1;
+}
+
+.chatHeaderActions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: var(--space-3);
+}
+
+.compactHeaderBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 5px 8px;
+  border: 1px solid var(--color-border-light);
+  border-radius: var(--radius-md);
+  background: var(--color-gray-50);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-2xs);
+  cursor: pointer;
+  transition: background var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
+}
+
+.compactHeaderBtn:hover {
+  background: var(--color-gray-100);
+  color: var(--color-text);
+}
+
+.compactHeaderBtnWarn {
+  border-color: var(--color-warning);
+  color: var(--color-warning);
 }
 
 .chatTitleDisplay {
@@ -68,52 +107,6 @@
   height: 100%;
   min-width: var(--chat-min-width);
   background: var(--color-bg);
-}
-
-.contextBar {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-1-5) var(--space-4);
-  border-bottom: 1px solid var(--color-border-light);
-  font-size: var(--font-size-xs);
-}
-
-.contextLabel {
-  color: var(--color-text-tertiary);
-  font-weight: var(--font-weight-medium);
-  flex-shrink: 0;
-}
-
-.tokenBar {
-  flex: 1;
-  max-width: 120px;
-  height: 4px;
-  background: var(--color-gray-200);
-  border-radius: var(--radius-full);
-  overflow: hidden;
-}
-
-.tokenFill {
-  height: 100%;
-  background: var(--color-primary);
-  border-radius: var(--radius-full);
-  transition: width 0.3s ease;
-}
-
-.tokenWarning {
-  background: var(--color-warning);
-}
-
-.tokenText {
-  color: var(--color-text-tertiary);
-  font-size: var(--font-size-2xs);
-  white-space: nowrap;
-}
-
-.tokenTextWarn {
-  color: var(--color-warning);
-  font-weight: var(--font-weight-medium);
 }
 
 .messages {
@@ -184,26 +177,6 @@
   background: var(--color-error-light);
   border-radius: var(--radius-md);
   color: var(--color-error);
-}
-
-/* Compact button */
-.compactBtn {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  padding: 2px 6px;
-  border: none;
-  background: var(--color-gray-100);
-  border-radius: var(--radius-sm);
-  font-size: var(--font-size-2xs);
-  color: var(--color-text-tertiary);
-  cursor: pointer;
-  margin-left: auto;
-  transition: background 0.15s;
-}
-.compactBtn:hover {
-  background: var(--color-gray-200);
-  color: var(--color-text-secondary);
 }
 
 /* Workspace indicator */
@@ -303,19 +276,33 @@
   color: var(--color-text-tertiary);
   display: flex;
   align-items: center;
+  border-radius: var(--radius-sm);
+}
+.subTaskToggle:hover {
+  background: var(--color-gray-100);
 }
 .subTasksList {
+  margin-top: 4px;
+  margin-left: var(--space-3);
+  padding: var(--space-2);
+  border: 1px solid var(--color-border-light);
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.72);
   padding-left: var(--space-4);
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 4px;
+  max-height: 132px;
+  overflow-y: auto;
 }
 .subTaskItem {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
   font-size: 10px;
-  padding: 1px var(--space-1);
+  padding: 2px var(--space-1);
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.6);
 }
 .subTaskLabel {
   display: flex;
@@ -342,9 +329,8 @@
   padding-left: var(--space-3);
   color: var(--color-text-secondary);
   font-size: 9px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 /* Screenshot display */

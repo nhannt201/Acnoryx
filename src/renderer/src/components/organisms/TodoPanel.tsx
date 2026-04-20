@@ -21,18 +21,41 @@ export function TodoPanel({ plan }: TodoPanelProps) {
   const updateTodoPlan = useAppStore((s) => s.updateTodoPlan)
   const removeTodoPlan = useAppStore((s) => s.removeTodoPlan)
 
-  // Count all leaf items recursively
-  const countItems = (items: PlanItem[]): { total: number; done: number } =>
+  const countItems = (items: PlanItem[]): { total: number; done: number; inProgress: number; error: number; parallel: number } =>
     items.reduce((acc, item) => {
+      const next = {
+        total: acc.total,
+        done: acc.done,
+        inProgress: acc.inProgress,
+        error: acc.error,
+        parallel: acc.parallel + (item.parallel ? 1 : 0)
+      }
       if (item.children.length > 0) {
         const sub = countItems(item.children)
-        return { total: acc.total + sub.total, done: acc.done + sub.done }
+        return {
+          total: next.total + sub.total,
+          done: next.done + sub.done,
+          inProgress: next.inProgress + sub.inProgress + (item.status === 'in-progress' ? 1 : 0),
+          error: next.error + sub.error + (item.status === 'error' ? 1 : 0),
+          parallel: next.parallel + sub.parallel
+        }
       }
-      return { total: acc.total + 1, done: acc.done + (item.status === 'done' ? 1 : 0) }
-    }, { total: 0, done: 0 })
+      return {
+        total: next.total + 1,
+        done: next.done + (item.status === 'done' ? 1 : 0),
+        inProgress: next.inProgress + (item.status === 'in-progress' ? 1 : 0),
+        error: next.error + (item.status === 'error' ? 1 : 0),
+        parallel: next.parallel
+      }
+    }, { total: 0, done: 0, inProgress: 0, error: 0, parallel: 0 })
 
-  const { total, done } = countItems(plan.items)
+  const { total, done, inProgress, error, parallel } = countItems(plan.items)
   const progress = total > 0 ? Math.round((done / total) * 100) : 0
+
+  const isPlanComplete = (items: PlanItem[]) => {
+    const counts = countItems(items)
+    return counts.total > 0 && counts.done === counts.total
+  }
 
   // Recursively update an item's status by id
   const updateItemStatus = (itemId: string, status: TodoStatus) => {
@@ -47,7 +70,8 @@ export function TodoPanel({ plan }: TodoPanelProps) {
         }
         return item
       })
-    updateTodoPlan(plan.id, { items: update(plan.items) })
+    const updatedItems = update(plan.items)
+    updateTodoPlan(plan.id, { items: updatedItems, completed: isPlanComplete(updatedItems) })
   }
 
   return (
@@ -55,6 +79,7 @@ export function TodoPanel({ plan }: TodoPanelProps) {
       <div className={styles.header} onClick={() => setCollapsed(!collapsed)}>
         {collapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
         <span className={styles.title}>{plan.title}</span>
+        {plan.completed && <CheckCircle2 size={14} className={styles.iconDone} />}
         <span className={styles.progress}>{progress}%</span>
         <div className={styles.progressBar}>
           <div className={styles.progressFill} style={{ width: `${progress}%` }} />
@@ -66,6 +91,18 @@ export function TodoPanel({ plan }: TodoPanelProps) {
           <X size={12} />
         </button>
       </div>
+
+      <div className={styles.metaRow}>
+        <span className={styles.metaChip}>{done}/{total} done</span>
+        {inProgress > 0 && <span className={styles.metaChip}>{inProgress} active</span>}
+        {error > 0 && <span className={`${styles.metaChip} ${styles.metaChipError}`}>{error} blocked</span>}
+        {parallel > 0 && <span className={styles.metaChip}>parallel {parallel}</span>}
+        {plan.revision ? <span className={styles.metaChip}>rev {plan.revision}</span> : null}
+      </div>
+
+      {plan.revisionReason && !collapsed && (
+        <div className={styles.revisionNote}>{plan.revisionReason}</div>
+      )}
 
       {!collapsed && (
         <div className={styles.items}>
@@ -132,10 +169,13 @@ function PlanItemRow({
         <span className={`${styles.itemTitle} ${item.status === 'done' ? styles.itemDone : ''}`}>
           {item.title}
         </span>
-        {item.statusMessage && (
-          <span className={styles.statusMsg}>{item.statusMessage}</span>
-        )}
+        {item.parallel && <span className={styles.parallelBadge}>parallel</span>}
+        {hasChildren && <span className={styles.childCount}>{item.children.length}</span>}
       </div>
+
+      {item.statusMessage && (
+        <div className={styles.statusMsg}>{item.statusMessage}</div>
+      )}
 
       {hasChildren && expanded && (
         <div className={styles.subItems}>

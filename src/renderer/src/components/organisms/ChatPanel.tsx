@@ -6,20 +6,142 @@ import {
   ChevronDown, Check, Minimize2, Image as ImageIcon, X, Pencil
 } from 'lucide-react'
 import { ChatBubble, ChatInput, ThinkingBlock, ToolApprovalModal } from '@/components/molecules'
-import { Badge, Button, Text } from '@/components/atoms'
+import { Button, Text } from '@/components/atoms'
 import { TodoPanel } from '@/components/organisms/TodoPanel'
 import { useAppStore } from '@/stores/appStore'
-import { sendChatMessage, generateChatTitle, fetchModelCapabilities } from '@/utils/api'
+import { sendChatMessage, fetchModelCapabilities } from '@/utils/api'
 import { buildSystemPrompt, getFilteredTools } from '@/utils/systemPrompt'
 import { parseToolCalls, executeTool, toolRequiresPermission, formatToolResults } from '@/utils/toolExecutor'
-import type { ChatMessage, ChatError, FileAttachment, ToolCall, ToolResult, AgentStep, QueuedMessage } from '@/types'
+import { runAnalyticAgent, runAutoPilotVerifier, runCompactAgent, runConversationNameAgent } from '@/utils/subAgents'
+import type { ChatMessage, ChatError, FileAttachment, ToolCall, ToolResult, AgentStep, QueuedMessage, Plan, PlanItem } from '@/types'
 import styles from './ChatPanel.module.css'
 import logoAnimation from '@/assets/lottie/logo-loading.json'
 
 const MAX_AGENT_ITERATIONS = 25
-const MAX_AUTO_NUDGES = 3
+const MAX_AUTO_NUDGES = 5
 
-function ChatTitleHeader({ title, onRename }: { title: string; onRename: (t: string) => void }) {
+function buildConversationSummary(messages: ChatMessage[]): string {
+  return messages
+    .filter((message) => message.role !== 'system')
+    .slice(-8)
+    .map((message) => `${message.role}: ${message.content.slice(0, 240)}`)
+    .join('\n')
+}
+
+function isDefaultConversationTitle(title: string, localizedNewChat: string): boolean {
+  const normalized = title.trim().toLowerCase()
+  if (!normalized) return true
+  return [localizedNewChat.trim().toLowerCase(), 'new chat', 'cuộc trò chuyện mới']
+    .filter(Boolean)
+    .some((candidate) => normalized.startsWith(candidate))
+}
+
+function isRejectedGeneratedTitle(title: string, localizedNewChat: string): boolean {
+  const normalized = title.trim().toLowerCase()
+  if (!normalized) return true
+  return [localizedNewChat.trim().toLowerCase(), 'new chat', 'cuộc trò chuyện mới']
+    .filter(Boolean)
+    .some((candidate) => normalized.startsWith(candidate))
+}
+
+function buildFallbackConversationTitle(message: string): string {
+  const firstLine = message
+    .replace(/\s+/g, ' ')
+    .split(/\r?\n/)[0]
+    .replace(/^[\s#>*\-\d.)]+/, '')
+    .replace(/^['"“”‘’]+|['"“”‘’]+$/g, '')
+    .trim()
+
+  if (!firstLine) return ''
+
+  const words = firstLine.split(/\s+/).slice(0, 6)
+  const title = words.join(' ').slice(0, 60).trim()
+  if (!title) return ''
+  return title.charAt(0).toUpperCase() + title.slice(1)
+}
+
+function sanitizeGeneratedConversationTitle(title: string): string {
+  return title
+    .replace(/<think[\s\S]*?<\/think>/gi, ' ')
+    .replace(/^```[\w-]*\s*|```$/g, ' ')
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^title\s*:\s*/i, '').replace(/^#+\s*/, '').trim())
+    .find(Boolean)?.replace(/^["'`]+|["'`]+$/g, '').replace(/\s+/g, ' ').trim().slice(0, 60) || ''
+}
+
+function stableStringify(value: unknown): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value)
+  if (Array.isArray(value)) return `[${value.map((entry) => stableStringify(entry)).join(',')}]`
+  return `{${Object.entries(value as Record<string, unknown>)
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([key, entry]) => `${JSON.stringify(key)}:${stableStringify(entry)}`)
+    .join(',')}}`
+}
+
+function dedupeToolCalls(calls: ToolCall[]): ToolCall[] {
+  const seen = new Set<string>()
+  return calls.filter((call) => {
+    const key = `${call.name}:${stableStringify(call.arguments)}`
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
+
+function collectPlanLeaves(items: PlanItem[]): PlanItem[] {
+  return items.flatMap((item) => item.children.length > 0 ? collectPlanLeaves(item.children) : [item])
+}
+
+function buildPlanStatusSnapshot(plan: Plan | null | undefined): string {
+  if (!plan) return 'No active plan.'
+  const leaves = collectPlanLeaves(plan.items)
+  const done = leaves.filter((item) => item.status === 'done').length
+  const inProgress = leaves.filter((item) => item.status === 'in-progress').length
+  const blocked = leaves.filter((item) => item.status === 'error').length
+  const remaining = leaves.filter((item) => !['done', 'skipped'].includes(item.status))
+  const pendingTitles = remaining.slice(0, 6).map((item) => item.title).join(' | ')
+  return [
+    `Plan: ${plan.title}`,
+    `Revision: ${plan.revision || 0}`,
+    `Completed: ${done}/${leaves.length}`,
+    `Active: ${inProgress}`,
+    `Blocked: ${blocked}`,
+    remaining.length > 0 ? `Remaining: ${pendingTitles}` : 'Remaining: none',
+    plan.revisionReason ? `Revision reason: ${plan.revisionReason}` : null
+  ].filter(Boolean).join('\n')
+}
+
+function looksLikeDeferredOrProposalResponse(content: string): boolean {
+  const lower = content.toLowerCase().trim()
+  return [
+    /would you like me|do you want me|i can help|i can:|let me know/i,
+    /bạn có muốn|tôi có thể|hãy cho tôi biết|nếu bạn muốn/i
+  ].some((pattern) => pattern.test(lower))
+}
+
+function buildAutoContinueMessage(userRequest: string, reason: string, planStatus: string): string {
+  return [
+    '[AUTO_VERIFY]: The user target is not satisfied yet.',
+    `Original target: ${userRequest}`,
+    `Why you must continue: ${reason}`,
+    `Current plan status:\n${planStatus}`,
+    'Continue autonomously now. Use tools, create or revise the plan if needed, and do not stop with a proposal or a question unless truly missing required information.'
+  ].join('\n\n')
+}
+
+function ChatTitleHeader({
+  title,
+  onRename,
+  canCompact,
+  onCompact,
+  compactHighlighted
+}: {
+  title: string
+  onRename: (t: string) => void
+  canCompact?: boolean
+  onCompact?: () => void | Promise<void>
+  compactHighlighted?: boolean
+}) {
   const { t } = useTranslation()
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(title)
@@ -39,23 +161,38 @@ function ChatTitleHeader({ title, onRename }: { title: string; onRename: (t: str
 
   return (
     <div className={styles.chatHeader}>
-      {editing ? (
-        <input
-          ref={inputRef}
-          className={styles.chatTitleInput}
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onBlur={commit}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') commit()
-            if (e.key === 'Escape') setEditing(false)
-          }}
-          autoFocus
-        />
-      ) : (
-        <div className={styles.chatTitleDisplay} onDoubleClick={startEdit} title={t('chat.doubleClickRename')}>
-          <span className={styles.chatTitleText}>{title}</span>
-          <Pencil size={10} className={styles.chatTitleHint} />
+      <div className={styles.chatHeaderMain}>
+        {editing ? (
+          <input
+            ref={inputRef}
+            className={styles.chatTitleInput}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onBlur={commit}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') commit()
+              if (e.key === 'Escape') setEditing(false)
+            }}
+            autoFocus
+          />
+        ) : (
+          <div className={styles.chatTitleDisplay} onDoubleClick={startEdit} title={t('chat.doubleClickRename')}>
+            <span className={styles.chatTitleText}>{title}</span>
+            <Pencil size={10} className={styles.chatTitleHint} />
+          </div>
+        )}
+      </div>
+      {canCompact && onCompact && (
+        <div className={styles.chatHeaderActions}>
+          <button
+            className={`${styles.compactHeaderBtn} ${compactHighlighted ? styles.compactHeaderBtnWarn : ''}`}
+            onClick={() => { void onCompact() }}
+            title={t('chat.compact')}
+            type="button"
+          >
+            <Minimize2 size={12} />
+            <span>{t('chat.compact')}</span>
+          </button>
         </div>
       )}
     </div>
@@ -66,6 +203,7 @@ export function ChatPanel() {
   const { t, i18n } = useTranslation()
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const abortRef = useRef<AbortController | null>(null)
+  const compactingRef = useRef(false)
 
   const providerConfig = useAppStore((s) => s.providerConfig)
   const activeConversationId = useAppStore((s) => s.activeConversationId)
@@ -96,9 +234,6 @@ export function ChatPanel() {
   // Right sidebar
   const setRightSidebarVisible = useAppStore((s) => s.setRightSidebarVisible)
   const addTerminalEntry = useAppStore((s) => s.addTerminalEntry)
-  const setBrowserVisible = useAppStore((s) => s.setBrowserVisible)
-  const addBrowserTab = useAppStore((s) => s.addBrowserTab)
-  const closeBrowserTab = useAppStore((s) => s.closeBrowserTab)
   const customRootDir = useAppStore((s) => s.customRootDir)
 
   const [thinkingContent, setThinkingContent] = useState('')
@@ -118,6 +253,7 @@ export function ChatPanel() {
 
   const addTodoPlan = useAppStore((s) => s.addTodoPlan)
   const updateTodoPlan = useAppStore((s) => s.updateTodoPlan)
+  const removeTodoPlan = useAppStore((s) => s.removeTodoPlan)
 
   const activeConversation = conversations.find((c) => c.id === activeConversationId)
   const messages = activeConversation?.messages || []
@@ -125,14 +261,15 @@ export function ChatPanel() {
   const workspacePath = activeConversation?.workspacePath ?? null
   const activePlan = todoPlans.find((p) => p.conversationId === activeConversationId)
 
-  // Auto-create workspace dir for this conversation if not yet set
+  // Always ensure the conversation workspace exists and migrate any legacy metadata layout.
   useEffect(() => {
     if (!activeConversationId) return
-    if (activeConversation?.workspacePath) return
     ;(window as any).api?.ensureConversationWorkspace?.(activeConversationId, customRootDir).then((path: string) => {
-      updateConversation(activeConversationId, { workspacePath: path })
+      if (path && path !== activeConversation?.workspacePath) {
+        updateConversation(activeConversationId, { workspacePath: path })
+      }
     })
-  }, [activeConversationId, customRootDir]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [activeConversation?.workspacePath, activeConversationId, customRootDir]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Handle plan creation/update events from tool executor
   useEffect(() => {
@@ -148,13 +285,25 @@ export function ChatPanel() {
       }))
     }
 
+    const collectLeafItems = (items: import('@/types').PlanItem[]): import('@/types').PlanItem[] =>
+      items.flatMap((item) => item.children.length > 0 ? collectLeafItems(item.children) : [item])
+
+    const isPlanComplete = (items: import('@/types').PlanItem[]): boolean => {
+      const leaves = collectLeafItems(items)
+      return leaves.length > 0 && leaves.every((item) => item.status === 'done')
+    }
+
     const handleCreatePlan = (e: Event) => {
       const { title, tasks } = (e as CustomEvent).detail
       if (!activeConversationId) return
+      if (activePlan) {
+        removeTodoPlan(activePlan.id)
+      }
       const plan = {
         id: crypto.randomUUID(),
         title,
         items: buildPlanItems(tasks),
+        completed: false,
         createdAt: Date.now(),
         conversationId: activeConversationId
       }
@@ -162,11 +311,13 @@ export function ChatPanel() {
     }
 
     const handleUpdatePlan = (e: Event) => {
-      const { title, reason, tasks } = (e as CustomEvent).detail
+      const { title, reason, tasks, completed } = (e as CustomEvent).detail
       if (!activePlan) return
       const updates: Record<string, unknown> = { revision: (activePlan.revision || 0) + 1, revisionReason: reason }
       if (title) updates.title = title
       if (tasks) updates.items = buildPlanItems(tasks)
+      if (typeof completed === 'boolean') updates.completed = completed
+      else if (tasks) updates.completed = isPlanComplete(buildPlanItems(tasks))
       updateTodoPlan(activePlan.id, updates)
     }
 
@@ -182,12 +333,13 @@ export function ChatPanel() {
           items.map(item => item.id === parentId
             ? { ...item, children: position != null ? [...item.children.slice(0, position), newItem, ...item.children.slice(position)] : [...item.children, newItem] }
             : { ...item, children: addToParent(item.children) })
-        updateTodoPlan(activePlan.id, { items: addToParent(activePlan.items) })
+        const updatedItems = addToParent(activePlan.items)
+        updateTodoPlan(activePlan.id, { items: updatedItems, completed: isPlanComplete(updatedItems) })
       } else {
         const items = position != null
           ? [...activePlan.items.slice(0, position), newItem, ...activePlan.items.slice(position)]
           : [...activePlan.items, newItem]
-        updateTodoPlan(activePlan.id, { items })
+        updateTodoPlan(activePlan.id, { items, completed: isPlanComplete(items) })
       }
     }
 
@@ -198,7 +350,8 @@ export function ChatPanel() {
         items.map(item => item.id === itemId
           ? { ...item, status, ...(title ? { title } : {}), ...(message ? { statusMessage: message } : {}) }
           : { ...item, children: updateItem(item.children) })
-      updateTodoPlan(activePlan.id, { items: updateItem(activePlan.items) })
+      const updatedItems = updateItem(activePlan.items)
+      updateTodoPlan(activePlan.id, { items: updatedItems, completed: isPlanComplete(updatedItems) })
     }
 
     const handleRemovePlanItem = (e: Event) => {
@@ -206,7 +359,8 @@ export function ChatPanel() {
       if (!activePlan) return
       const removeItem = (items: import('@/types').PlanItem[]): import('@/types').PlanItem[] =>
         items.filter(item => item.id !== itemId).map(item => ({ ...item, children: removeItem(item.children) }))
-      updateTodoPlan(activePlan.id, { items: removeItem(activePlan.items) })
+      const updatedItems = removeItem(activePlan.items)
+      updateTodoPlan(activePlan.id, { items: updatedItems, completed: isPlanComplete(updatedItems) })
     }
 
     // Legacy handlers
@@ -217,7 +371,7 @@ export function ChatPanel() {
       if (items[taskIndex]) {
         items[taskIndex] = { ...items[taskIndex], status }
       }
-      updateTodoPlan(activePlan.id, { items })
+      updateTodoPlan(activePlan.id, { items, completed: isPlanComplete(items) })
     }
 
     const handleRevisePlan = (e: Event) => {
@@ -226,7 +380,8 @@ export function ChatPanel() {
       updateTodoPlan(activePlan.id, {
         items: buildPlanItems(newTasks || []),
         revision: (activePlan.revision || 0) + 1,
-        revisionReason: reason
+        revisionReason: reason,
+        completed: false
       })
     }
 
@@ -266,7 +421,7 @@ export function ChatPanel() {
       window.removeEventListener('acnoryx:spawn-subagent', handleSpawnSubagent)
       window.removeEventListener('acnoryx:save-global-memory', handleSaveGlobalMemory)
     }
-  }, [activeConversationId, activePlan, addTodoPlan, updateTodoPlan, addGlobalMemory])
+  }, [activeConversationId, activePlan, addTodoPlan, updateTodoPlan, addGlobalMemory, removeTodoPlan])
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -307,8 +462,21 @@ export function ChatPanel() {
     setPendingApproval(null)
   }, [pendingApproval])
 
+  const toggleSubAgentCollapse = useCallback((step: AgentStep) => {
+    if (!step.subAgentTask) return
+    updateAgentStep(step.id, {
+      subAgentTask: {
+        ...step.subAgentTask,
+        collapsed: !step.subAgentTask.collapsed
+      }
+    })
+  }, [updateAgentStep])
+
   const handleSend = useCallback(async (content: string, attachments?: FileAttachment[]) => {
     if (!activeConversationId || !providerConfig.model) return
+
+    const getLiveConversation = () => useAppStore.getState().conversations.find((conversation) => conversation.id === activeConversationId)
+    const getLivePlan = () => useAppStore.getState().todoPlans.find((plan) => plan.conversationId === activeConversationId)
 
     // If agent is already running, queue the message
     if (isStreaming) {
@@ -321,23 +489,6 @@ export function ChatPanel() {
       return
     }
 
-    const userMsg: ChatMessage = {
-      id: crypto.randomUUID(),
-      role: 'user',
-      content,
-      timestamp: Date.now(),
-      attachments: attachments && attachments.length > 0 ? attachments : undefined
-    }
-
-    let currentMessages = [...messages, userMsg]
-    updateConversation(activeConversationId, {
-      messages: currentMessages,
-      updatedAt: Date.now()
-    })
-
-    // --- Auto-rename on first message (fire-and-forget, parallel with agent) ---
-    // Moved to after first reply — see below in the agent loop final message section
-
     setIsStreaming(true)
     setIsThinking(true)
     setThinkingContent('')
@@ -349,33 +500,99 @@ export function ChatPanel() {
 
     // Guarantee workspace is initialised before the agent starts any file ops
     let effectiveWorkspace = workspacePath
-    if (!effectiveWorkspace) {
+    try {
+      const ensuredWorkspace = await (window as any).api?.ensureConversationWorkspace?.(activeConversationId, customRootDir) ?? effectiveWorkspace ?? null
+      effectiveWorkspace = ensuredWorkspace
+      if (effectiveWorkspace && effectiveWorkspace !== workspacePath) {
+        updateConversation(activeConversationId, { workspacePath: effectiveWorkspace })
+      }
+    } catch { /* proceed without workspace — safePath will surface the error per-tool */ }
+
+    let persistedAttachments = attachments && attachments.length > 0 ? [...attachments] : undefined
+    const userMsgCount = messages.filter((message) => message.role === 'user').length + 1
+    const userMsgId = crypto.randomUUID()
+
+    if (effectiveWorkspace && persistedAttachments && persistedAttachments.length > 0) {
       try {
-        effectiveWorkspace = await (window as any).api?.ensureConversationWorkspace?.(activeConversationId, customRootDir) ?? null
-        if (effectiveWorkspace) updateConversation(activeConversationId, { workspacePath: effectiveWorkspace })
-      } catch { /* proceed without workspace — safePath will surface the error per-tool */ }
+        const saved = await (window as any).api?.saveMessageAttachments?.(
+          effectiveWorkspace,
+          userMsgId,
+          persistedAttachments.map((attachment: FileAttachment) => ({
+            name: attachment.name,
+            content: attachment.content,
+            dataUrl: attachment.dataUrl
+          }))
+        )
+
+        if (Array.isArray(saved)) {
+          const savedMap = new Map(saved.map((entry: { name: string; savedPath: string }) => [entry.name, entry.savedPath]))
+          persistedAttachments = persistedAttachments.map((attachment) => ({
+            ...attachment,
+            savedPath: savedMap.get(attachment.name)
+          }))
+        }
+      } catch {
+        // ignore attachment persistence failures and continue with in-memory attachments
+      }
     }
 
-    // Auto-detect context length if not already known
+    const userMsg: ChatMessage = {
+      id: userMsgId,
+      role: 'user',
+      content,
+      timestamp: Date.now(),
+      attachments: persistedAttachments && persistedAttachments.length > 0 ? persistedAttachments : undefined
+    }
+
+    let currentMessages = [...messages, userMsg]
+    updateConversation(activeConversationId, {
+      messages: currentMessages,
+      updatedAt: Date.now()
+    })
+
+    let pendingConversationTitle: { stepId: string; fallbackTitle: string; userMessage: string } | null = null
+
+    if (userMsgCount === 1 && providerConfig.model) {
+      const titleBeforeRename = getLiveConversation()?.title || ''
+      const isDefaultTitle = isDefaultConversationTitle(titleBeforeRename, t('chat.newChat'))
+      if (isDefaultTitle) {
+        const namingStepId = crypto.randomUUID()
+        addAgentStep({
+          id: namingStepId,
+          type: 'subagent',
+          label: 'System: Conversation Name',
+          status: 'running',
+          timestamp: Date.now()
+        })
+
+        const fallbackTitle = sanitizeGeneratedConversationTitle(buildFallbackConversationTitle(content))
+        if (fallbackTitle && fallbackTitle !== titleBeforeRename) {
+          useAppStore.getState().updateConversation(activeConversationId, { title: fallbackTitle, updatedAt: Date.now() })
+        }
+        pendingConversationTitle = { stepId: namingStepId, fallbackTitle, userMessage: content }
+      }
+    }
+
+    // Always fetch the latest context length from the API (use detected max)
     let effectiveDetectedCtx = providerConfig.detectedContextWindow
-    if (!effectiveDetectedCtx && providerConfig.model) {
+    if (providerConfig.model) {
       try {
         const caps = await fetchModelCapabilities(providerConfig.baseUrl, providerConfig.provider, providerConfig.model)
         if (caps.contextLength) {
           effectiveDetectedCtx = caps.contextLength
-          // Persist to store so future sends don't re-fetch
+          // Persist to store so UI shows the latest value
           useAppStore.getState().setProviderConfig({
             detectedContextWindow: caps.contextLength,
             supportsTools: caps.supportsTools,
             supportsImages: caps.supportsImages
           })
         }
-      } catch { /* ignore — will fall back to 32768 */ }
+      } catch { /* ignore — will fall back to previous or 32768 */ }
     }
 
     // Build system prompt with context
     const enabledTools = toolConfigs.filter((tc) => tc.enabled).map((tc) => tc.name)
-    const ctxLimit = providerConfig.contextWindow ?? effectiveDetectedCtx ?? 32768
+    const ctxLimit = effectiveDetectedCtx ?? 32768
     const estTokens = Math.ceil(currentMessages.reduce((a, m) => a + m.content.length + (m.thinking?.length || 0), 0) / 3)
     const systemPrompt = buildSystemPrompt({
       workspacePath: effectiveWorkspace,
@@ -389,14 +606,63 @@ export function ChatPanel() {
       contextTotal: ctxLimit
     })
 
+    if (providerConfig.model) {
+      const analyticStepId = crypto.randomUUID()
+      addAgentStep({
+        id: analyticStepId,
+        type: 'subagent',
+        label: 'System: Analytic',
+        status: 'running',
+        timestamp: Date.now()
+      })
+
+      try {
+        const analytic = await runAnalyticAgent(
+          providerConfig.baseUrl,
+          providerConfig.provider,
+          providerConfig.model,
+          effectiveWorkspace,
+          content,
+          buildConversationSummary(currentMessages),
+          getLivePlan()?.title ?? null,
+          i18n.language
+        )
+
+        updateAgentStep(analyticStepId, { status: 'done', detail: analytic.summary.slice(0, 120) || undefined })
+
+        const livePlan = getLivePlan()
+        if ((analytic.shouldDropPlan || analytic.topicChanged) && livePlan) {
+          removeTodoPlan(livePlan.id)
+        }
+
+        if (analytic.needsPlan || analytic.shouldUpdatePlan) {
+          await executeTool({
+            id: crypto.randomUUID(),
+            name: 'agent_plan',
+            arguments: {
+              request: analytic.shouldUpdatePlan
+                ? 'Update the current plan to match the latest user request and analytic summary.'
+                : 'Create a structured plan for the latest user request using the analytic summary.',
+              context: [
+                `Analytic summary: ${analytic.summary}`,
+                analytic.suggestedPlanTitle ? `Suggested plan title: ${analytic.suggestedPlanTitle}` : null,
+                getLivePlan()?.title ? `Current plan title: ${getLivePlan()?.title}` : 'Current plan title: (none)',
+                `Latest user request: ${content}`
+              ].filter(Boolean).join('\n')
+            }
+          }, effectiveWorkspace)
+        }
+      } catch {
+        updateAgentStep(analyticStepId, { status: 'error' })
+      }
+    }
+
     // Agent loop
     let iteration = 0
     let shouldContinue = true
     let noToolNudgeCount = 0
     let totalToolsExecuted = 0
     const collectedSources: { url: string; title: string }[] = []
-    let usedBrowserTools = false
-    const sessionBrowserTabIds: string[] = []
 
     const looksLikeIncompleteTask = (content: string): boolean => {
       const lower = content.toLowerCase().trim()
@@ -453,7 +719,11 @@ export function ChatPanel() {
           if (m.attachments && m.attachments.length > 0) {
             const fileDescriptions = m.attachments
               .map((a) => {
-                if (a.content) return `[File: ${a.name}]\n${a.content}`
+                if (a.content) {
+                  const fileHeader = a.savedPath ? `[Workspace file: ${a.savedPath}]` : `[File: ${a.name}]`
+                  return `${fileHeader}\n${a.content}`
+                }
+                if (a.savedPath) return `[Workspace attachment: ${a.savedPath} (${a.type}, ${(a.size / 1024).toFixed(1)}KB)]`
                 return `[Attached file: ${a.name} (${a.type}, ${(a.size / 1024).toFixed(1)}KB)]`
               })
               .join('\n\n')
@@ -509,7 +779,7 @@ export function ChatPanel() {
             })
           },
           abortController.signal,
-          { ...apiOptions, contextWindow: providerConfig.contextWindow ?? effectiveDetectedCtx ?? undefined }
+          { ...apiOptions, contextWindow: effectiveDetectedCtx ?? undefined }
         )
       } catch (err) {
         const chatError = classifyError(err as Error)
@@ -542,59 +812,65 @@ export function ChatPanel() {
       })
       updateAgentStep(stepId, { status: 'done' })
 
-      // Auto-rename after the FIRST assistant reply using the user's first message as seed
-      if (iteration === 1) {
-        const convForRename = useAppStore.getState().conversations.find((c) => c.id === activeConversationId)
-        const firstUserMsg = currentMessages.find((m) => m.role === 'user')
-        // Check both English and translated variants for "New chat"
-        const isDefaultTitle = convForRename?.title.match(/^(New chat|Cuộc trò chuyện mới)/i)
-          || convForRename?.title.startsWith(t('chat.newChat'))
-        if (convForRename && firstUserMsg && isDefaultTitle && providerConfig.model) {
-          // Show a visible agent step for naming
-          const namingStepId = crypto.randomUUID()
+      // Check for tool calls: native (from API) + text-parsed (from response text)
+      const textToolCalls = parseToolCalls(fullContent)
+      const allToolCalls = dedupeToolCalls([...nativeToolCalls, ...textToolCalls])
+      if (allToolCalls.length === 0) {
+        let shouldAutoContinue = false
+        let autoContinueReason = ''
+
+        if (executionMode === 'auto' && noToolNudgeCount < MAX_AUTO_NUDGES) {
+          const verifyStepId = crypto.randomUUID()
           addAgentStep({
-            id: namingStepId,
+            id: verifyStepId,
             type: 'subagent',
-            label: t('chat.namingConversation', { defaultValue: 'Naming conversation...' }),
+            label: t('chat.verifyingTarget', { defaultValue: 'System: Verify' }),
             status: 'running',
             timestamp: Date.now()
           })
-          const lang = i18n.language === 'vi' ? 'Vietnamese' : 'English'
-          generateChatTitle(
-            providerConfig.baseUrl, providerConfig.provider, providerConfig.model,
-            firstUserMsg.content, lang
-          ).then((title) => {
-            const trimmed = title?.replace(/^["']+|["']+$/g, '').trim()
-            if (trimmed && !trimmed.toLowerCase().startsWith('new chat')) {
-              useAppStore.getState().updateConversation(activeConversationId, { title: trimmed })
-            }
-            useAppStore.getState().updateAgentStep(namingStepId, { status: 'done', detail: trimmed || undefined })
-          }).catch(() => {
-            useAppStore.getState().updateAgentStep(namingStepId, { status: 'error' })
-          })
-        }
-      }
 
-      // Check for tool calls: native (from API) + text-parsed (from response text)
-      const textToolCalls = parseToolCalls(fullContent)
-      const allToolCalls = [...nativeToolCalls, ...textToolCalls]
-      if (allToolCalls.length === 0) {
-        // Only auto-nudge when:
-        //   1. We are in auto mode
-        //   2. At least one tool already ran this session (we're in a real task, not a greeting)
-        //   3. The response itself signals more work pending
-        //   4. We haven't exceeded the nudge cap
-        if (
-          executionMode === 'auto' &&
-          totalToolsExecuted > 0 &&
-          noToolNudgeCount < MAX_AUTO_NUDGES &&
-          looksLikeIncompleteTask(fullContent)
-        ) {
+          try {
+            const livePlan = getLivePlan()
+            const verification = await runAutoPilotVerifier(
+              providerConfig.baseUrl,
+              providerConfig.provider,
+              providerConfig.model,
+              content,
+              fullContent,
+              buildConversationSummary(currentMessages),
+              buildPlanStatusSnapshot(livePlan),
+              i18n.language
+            )
+            shouldAutoContinue = verification.shouldContinue
+            autoContinueReason = verification.remainingWork || verification.reason
+            updateAgentStep(verifyStepId, {
+              status: 'done',
+              detail: (verification.complete
+                ? verification.reason
+                : autoContinueReason || verification.reason).slice(0, 140) || undefined
+            })
+          } catch {
+            const livePlan = getLivePlan()
+            shouldAutoContinue = (
+              !fullContent.trim() ||
+              looksLikeIncompleteTask(fullContent) ||
+              looksLikeDeferredOrProposalResponse(fullContent) ||
+              !!(livePlan && !livePlan.completed)
+            )
+            autoContinueReason = looksLikeDeferredOrProposalResponse(fullContent)
+              ? 'The last reply only proposed next steps instead of finishing the requested work.'
+              : 'The last reply does not clearly satisfy the user target yet.'
+            updateAgentStep(verifyStepId, { status: 'error' })
+          }
+        }
+
+        if (executionMode === 'auto' && noToolNudgeCount < MAX_AUTO_NUDGES && shouldAutoContinue) {
           noToolNudgeCount++
+          const livePlan = getLivePlan()
           const nudgeMsg: ChatMessage = {
             id: crypto.randomUUID(),
             role: 'system',
-            content: `[AUTO]: ${t('chat.autoContinue')}`,
+            content: buildAutoContinueMessage(content, autoContinueReason || t('chat.autoContinue'), buildPlanStatusSnapshot(livePlan)),
             timestamp: Date.now()
           }
           currentMessages = [...currentMessages, nudgeMsg]
@@ -642,7 +918,13 @@ export function ChatPanel() {
       const results: ToolResult[] = []
       for (const tc of toolsToExecute) {
         const toolStepId = crypto.randomUUID()
-        const toolType = tc.name.startsWith('browser_') ? 'browser' as const : tc.name === 'run_command' ? 'terminal' as const : 'tool' as const
+        const toolType = tc.name.startsWith('browser_')
+          ? 'browser' as const
+          : tc.name === 'run_command'
+            ? 'terminal' as const
+            : tc.name.startsWith('web_')
+              ? 'search' as const
+              : 'tool' as const
         addAgentStep({
           id: toolStepId,
           type: toolType,
@@ -652,11 +934,6 @@ export function ChatPanel() {
           detail: JSON.stringify(tc.arguments).slice(0, 100)
         })
 
-        // Auto-open right sidebar for browser/terminal tools
-        if (tc.name.startsWith('browser_')) {
-          setRightSidebarVisible(true)
-          setBrowserVisible(true)
-        }
         if (tc.name === 'run_command') {
           setRightSidebarVisible(true)
         }
@@ -665,34 +942,7 @@ export function ChatPanel() {
         results.push(result)
         updateAgentStep(toolStepId, { status: result.success ? 'done' : 'error' })
 
-        // Track browser tabs for navigation tools
-        if (result.success && (tc.name === 'browser_navigate' || tc.name === 'browser_new_tab')) {
-          const url = tc.arguments.url as string
-          // Extract title from result (format: "Navigated to: URL\nTitle: XXX\n...")
-          const titleMatch = result.result.match(/Title:\s*(.+)/i)
-          const tabId = crypto.randomUUID()
-          addBrowserTab({
-            id: tabId,
-            url,
-            title: titleMatch ? titleMatch[1].trim() : url
-          })
-          sessionBrowserTabIds.push(tabId)
-        }
-
-        // Track web search/scrape as browser activity — force sidebar visible
         if (result.success && (tc.name === 'web_search' || tc.name === 'web_scrape')) {
-          usedBrowserTools = true
-          setRightSidebarVisible(true)
-          setBrowserVisible(true)
-          const url = tc.name === 'web_search'
-            ? `Search: ${tc.arguments.query as string}`
-            : tc.arguments.url as string
-          addBrowserTab({
-            id: crypto.randomUUID(),
-            url: tc.name === 'web_scrape' ? (tc.arguments.url as string) : `https://duckduckgo.com/?q=${encodeURIComponent(tc.arguments.query as string)}`,
-            title: url.slice(0, 60)
-          })
-
           // Collect source URLs for citations
           if (tc.name === 'web_search' && result.result) {
             const urlMatches = result.result.matchAll(/URL:\s*(.+)/gi)
@@ -763,6 +1013,9 @@ export function ChatPanel() {
         systemContent += '\n\n[SYSTEM: One or more tools failed. You are in automatic mode — do NOT give up or suggest alternatives to the user. Instead, try a different approach or alternative tool to accomplish the same goal. Keep executing.]'
       }
 
+      const langName = i18n.language === 'vi' ? 'Vietnamese (Tiếng Việt)' : 'English'
+      systemContent += `\n\n[MANDATORY: Your ENTIRE reply MUST be written in ${langName}. Do NOT use Chinese (中文), Japanese, or any other language. This rule overrides everything else.]`
+
       const toolResultMsg: ChatMessage = {
         id: crypto.randomUUID(),
         role: 'system',
@@ -774,10 +1027,6 @@ export function ChatPanel() {
         messages: currentMessages,
         updatedAt: Date.now()
       })
-
-      // Language enforcement reminder — injected every continuation to prevent language drift
-      const langName = i18n.language === 'vi' ? 'Vietnamese (Tiếng Việt)' : 'English'
-      systemContent += `\n\n[MANDATORY: Your ENTIRE reply MUST be written in ${langName}. Do NOT use Chinese (中文), Japanese, or any other language. This rule overrides everything else.]`
 
       // Continue the loop for LLM to process tool results
       shouldContinue = true
@@ -797,11 +1046,30 @@ export function ChatPanel() {
       }
     }
 
-    // Close all browser tabs opened during this session, then hide the sidebar
-    if (sessionBrowserTabIds.length > 0 || usedBrowserTools) {
-      sessionBrowserTabIds.forEach((id) => closeBrowserTab(id))
-      setBrowserVisible(false)
-      setRightSidebarVisible(false)
+    if (pendingConversationTitle) {
+      const { stepId, fallbackTitle, userMessage } = pendingConversationTitle
+      runConversationNameAgent(
+        providerConfig.baseUrl,
+        providerConfig.provider,
+        providerConfig.model,
+        userMessage,
+        i18n.language
+      ).then((generatedTitle) => {
+        const liveTitle = getLiveConversation()?.title || ''
+        const cleanedTitle = sanitizeGeneratedConversationTitle(generatedTitle)
+        const nextTitle = isRejectedGeneratedTitle(cleanedTitle, t('chat.newChat')) ? fallbackTitle : cleanedTitle
+        const canOverwriteLiveTitle = !liveTitle || isDefaultConversationTitle(liveTitle, t('chat.newChat')) || liveTitle === fallbackTitle
+        if (nextTitle && canOverwriteLiveTitle && nextTitle !== liveTitle) {
+          useAppStore.getState().updateConversation(activeConversationId, { title: nextTitle, updatedAt: Date.now() })
+        }
+        useAppStore.getState().updateAgentStep(stepId, { status: 'done', detail: nextTitle || fallbackTitle || undefined })
+      }).catch(() => {
+        if (fallbackTitle) {
+          useAppStore.getState().updateAgentStep(stepId, { status: 'done', detail: fallbackTitle })
+          return
+        }
+        useAppStore.getState().updateAgentStep(stepId, { status: 'error' })
+      })
     }
 
     setIsStreaming(false)
@@ -818,7 +1086,8 @@ export function ChatPanel() {
   }, [activeConversationId, messages, providerConfig, updateConversation, setIsStreaming,
     workspacePath, workspacePermissions, executionMode, requestApproval, t, toolConfigs,
     isStreaming, addQueuedMessage, popQueuedMessage, addAgentStep, updateAgentStep,
-    clearAgentSteps, setRightSidebarVisible, addTerminalEntry, setBrowserVisible, addBrowserTab, closeBrowserTab])
+    clearAgentSteps, setRightSidebarVisible, addTerminalEntry, customRootDir,
+    i18n.language, removeTodoPlan])
 
   const handleRetry = useCallback((errorMsgId: string) => {
     if (!activeConversationId) return
@@ -841,32 +1110,56 @@ export function ChatPanel() {
   // Context estimation
   const totalChars = messages.reduce((acc, m) => acc + m.content.length + (m.thinking?.length || 0), 0)
   const estimatedTokens = Math.ceil(totalChars / 3)
-  const contextLimit = providerConfig.contextWindow ?? providerConfig.detectedContextWindow ?? 32768
+  const contextLimit = providerConfig.detectedContextWindow ?? 32768
   const contextPercent = Math.min(100, Math.round((estimatedTokens / contextLimit) * 100))
   const isNearLimit = contextPercent > 80
 
-  const handleCompact = useCallback(() => {
-    if (!activeConversationId || messages.length < 4) return
+  const handleCompact = useCallback(async () => {
+    if (!activeConversationId || messages.length < 4 || !providerConfig.model || compactingRef.current) return
     const keep = 6
     if (messages.length <= keep) return
-    const compacted = messages.slice(0, 1).concat(
-      [{
+
+    compactingRef.current = true
+    const compactStepId = crypto.randomUUID()
+    addAgentStep({
+      id: compactStepId,
+      type: 'subagent',
+      label: 'System: Compact',
+      status: 'running',
+      timestamp: Date.now()
+    })
+
+    try {
+      const summary = await runCompactAgent(
+        providerConfig.baseUrl,
+        providerConfig.provider,
+        providerConfig.model,
+        messages.map((message) => ({ role: message.role, content: message.content })),
+        i18n.language
+      )
+
+      const compacted = [{
         id: crypto.randomUUID(),
         role: 'system' as const,
-        content: `[Context compacted: ${messages.length - keep - 1} messages summarized]`,
+        content: `[Conversation summary]\n${summary}`,
         timestamp: Date.now()
-      }],
-      messages.slice(-keep)
-    )
-    updateConversation(activeConversationId, { messages: compacted, updatedAt: Date.now() })
-  }, [activeConversationId, messages, updateConversation])
+      }, ...messages.slice(-keep)]
+
+      updateConversation(activeConversationId, { messages: compacted, updatedAt: Date.now() })
+      updateAgentStep(compactStepId, { status: 'done', detail: summary.slice(0, 120) || undefined })
+    } catch {
+      updateAgentStep(compactStepId, { status: 'error' })
+    } finally {
+      compactingRef.current = false
+    }
+  }, [activeConversationId, addAgentStep, i18n.language, messages, providerConfig.baseUrl, providerConfig.model, providerConfig.provider, updateAgentStep, updateConversation])
 
   // Auto-compact when near limit in auto mode
   useEffect(() => {
-    if (executionMode === 'auto' && isNearLimit && isStreaming && messages.length > 10) {
-      handleCompact()
+    if (executionMode === 'auto' && isNearLimit && !isStreaming && messages.length > 10) {
+      void handleCompact()
     }
-  }, [executionMode, isNearLimit, isStreaming])
+  }, [executionMode, handleCompact, isNearLimit, isStreaming, messages.length])
 
   // Welcome screen when no messages
   if (activeConversation && messages.length === 0) {
@@ -935,29 +1228,10 @@ export function ChatPanel() {
       <ChatTitleHeader
         title={activeConversation.title}
         onRename={(newTitle) => activeConversationId && updateConversation(activeConversationId, { title: newTitle, updatedAt: Date.now() })}
+        canCompact={messages.length > 8}
+        onCompact={handleCompact}
+        compactHighlighted={isNearLimit}
       />
-
-      {/* Context bar — compact button only visible when there's enough history to compact */}
-      <div className={styles.contextBar}>
-        <span className={styles.contextLabel}>{t('chat.context')}</span>
-        <div className={styles.tokenBar}>
-          <div
-            className={`${styles.tokenFill} ${isNearLimit ? styles.tokenWarning : ''}`}
-            style={{ width: `${contextPercent}%` }}
-          />
-        </div>
-        <span className={`${styles.tokenText} ${isNearLimit ? styles.tokenTextWarn : ''}`}>
-          ~{estimatedTokens.toLocaleString()}/{(contextLimit / 1000).toFixed(0)}k
-        </span>
-        {isNearLimit && (
-          <Badge size="xs" variant="warning">{t('chat.nearLimit')}</Badge>
-        )}
-        {messages.length > 8 && (
-          <button className={styles.compactBtn} onClick={handleCompact} title={t('chat.compact')}>
-            <Minimize2 size={12} /> {t('chat.compact')}
-          </button>
-        )}
-      </div>
 
       <div className={styles.messages}>
         {messages.map((msg) => (
@@ -1023,41 +1297,52 @@ export function ChatPanel() {
         <div ref={messagesEndRef} />
       </div>
 
-      {/* Agent steps — pinned above input, collapsed by default, expands while streaming */}
-      {agentSteps.filter((s: AgentStep) => s.type !== 'thinking').length > 0 && (
+      {/* Agent steps — pinned above input, expands while streaming */}
+      {agentSteps.length > 0 && (
         <div className={styles.stepsPanel}>
           <button className={styles.stepsToggle} onClick={() => setStepsCollapsed((v) => !v)}>
             <Zap size={12} />
-            <span>{t('chat.agentSteps')} ({agentSteps.filter((s: AgentStep) => s.type !== 'thinking' && s.status === 'done').length}/{agentSteps.filter((s: AgentStep) => s.type !== 'thinking').length})</span>
+            <span>{t('chat.agentSteps')} ({agentSteps.filter((s: AgentStep) => s.status === 'done').length}/{agentSteps.length})</span>
             <ChevronDown size={12} className={stepsCollapsed ? styles.rotated : ''} />
           </button>
           {!stepsCollapsed && (
             <div className={styles.stepsList} ref={(el) => { if (el) el.scrollTop = el.scrollHeight }}>
-              {agentSteps.filter((s: AgentStep) => s.type !== 'thinking').map((step: AgentStep) => (
+              {agentSteps.map((step: AgentStep) => (
                 <div key={step.id} className={`${styles.stepItem} ${styles[`step_${step.status}`]} ${step.status === 'running' ? styles.stepItemActive : ''}`}>
-                  <div className={styles.stepHeader}>
-                    {step.status === 'done' ? <Check size={10} /> : step.status === 'error' ? <AlertCircle size={10} /> : <Zap size={10} className={styles.stepRunning} />}
-                    <span className={styles.stepLabel}>{step.label}</span>
-                    {step.detail && <span className={styles.stepDetail}>{step.detail}</span>}
-                    {step.subAgentTask && step.subAgentTask.toolSteps.length > 0 && (
-                      <button className={styles.subTaskToggle} onClick={(e) => { e.stopPropagation(); const el = (e.currentTarget.parentElement?.nextElementSibling as HTMLElement); if (el) el.style.display = el.style.display === 'none' ? 'block' : 'none' }}>
-                        <ChevronDown size={10} />
-                      </button>
-                    )}
-                  </div>
-                  {step.subAgentTask && step.subAgentTask.toolSteps.length > 0 && (
-                    <div className={styles.subTasksList}>
-                      {step.subAgentTask.toolSteps.map((sub) => (
-                        <div key={sub.id} className={`${styles.subTaskItem} ${styles[`step_${sub.status}`]}`}>
-                          <span className={styles.subTaskLabel}>
-                            {sub.status === 'done' ? <Check size={8} /> : sub.status === 'error' ? <AlertCircle size={8} /> : <Zap size={8} className={styles.stepRunning} />}
-                            {sub.label}
-                          </span>
-                          {sub.detail && <span className={styles.subTaskResult}>{sub.detail.slice(0, 100)}</span>}
+                  {(() => {
+                    const isCollapsed = step.subAgentTask?.collapsed ?? step.status !== 'running'
+                    return (
+                      <>
+                        <div className={styles.stepHeader}>
+                          {step.status === 'done' ? <Check size={10} /> : step.status === 'error' ? <AlertCircle size={10} /> : <Zap size={10} className={styles.stepRunning} />}
+                          <span className={styles.stepLabel}>{step.label}</span>
+                          {step.detail && <span className={styles.stepDetail}>{step.detail}</span>}
+                          {step.subAgentTask && step.subAgentTask.toolSteps.length > 0 && (
+                            <button
+                              className={styles.subTaskToggle}
+                              onClick={() => toggleSubAgentCollapse(step)}
+                              title={isCollapsed ? t('chat.expand', { defaultValue: 'Expand' }) : t('chat.collapse', { defaultValue: 'Collapse' })}
+                            >
+                              <ChevronDown size={10} className={isCollapsed ? styles.rotated : ''} />
+                            </button>
+                          )}
                         </div>
-                      ))}
-                    </div>
-                  )}
+                        {step.subAgentTask && step.subAgentTask.toolSteps.length > 0 && !isCollapsed && (
+                          <div className={styles.subTasksList} ref={(el) => { if (el) el.scrollTop = el.scrollHeight }}>
+                            {step.subAgentTask.toolSteps.map((sub) => (
+                              <div key={sub.id} className={`${styles.subTaskItem} ${styles[`step_${sub.status}`]}`}>
+                                <span className={styles.subTaskLabel}>
+                                  {sub.status === 'done' ? <Check size={8} /> : sub.status === 'error' ? <AlertCircle size={8} /> : <Zap size={8} className={styles.stepRunning} />}
+                                  {sub.label}
+                                </span>
+                                {sub.detail && <span className={styles.subTaskResult}>{sub.detail.slice(0, 140)}</span>}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </>
+                    )
+                  })()}
                 </div>
               ))}
             </div>

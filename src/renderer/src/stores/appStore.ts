@@ -50,9 +50,12 @@ interface AppState {
   activeBrowserTab: string | null
   browserVisible: boolean
   addBrowserTab: (tab: BrowserTab) => void
+  upsertBrowserTab: (tab: BrowserTab) => void
   closeBrowserTab: (id: string) => void
   setActiveBrowserTab: (id: string | null) => void
   setBrowserVisible: (visible: boolean) => void
+  showBrowserPanel: () => void
+  hideBrowserPanel: () => void
 
   // UI
   settingsOpen: boolean
@@ -121,6 +124,13 @@ interface AppState {
   // Custom root directory (overrides ~/.acnoryx)
   customRootDir: string | null
   setCustomRootDir: (dir: string | null) => void
+  resetAppState: () => void
+}
+
+const DEFAULT_PROVIDER_CONFIG: ProviderConfig = {
+  provider: 'ollama',
+  baseUrl: 'http://localhost:11434',
+  model: ''
 }
 
 const loadConversations = (): Conversation[] => {
@@ -135,9 +145,9 @@ const loadConversations = (): Conversation[] => {
 const loadProviderConfig = (): ProviderConfig => {
   try {
     const data = localStorage.getItem('acnoryx-provider')
-    return data ? JSON.parse(data) : { provider: 'ollama', baseUrl: 'http://localhost:11434', model: '' }
+    return data ? JSON.parse(data) : DEFAULT_PROVIDER_CONFIG
   } catch {
-    return { provider: 'ollama', baseUrl: 'http://localhost:11434', model: '' }
+    return DEFAULT_PROVIDER_CONFIG
   }
 }
 
@@ -171,6 +181,7 @@ const loadMemory = (): MemoryEntry[] => {
 const DEFAULT_TOOL_CONFIGS: ToolConfig[] = [
   // File operations
   { name: 'read_file', label: 'Read File', category: 'file', enabled: true, description: 'Read file contents' },
+  { name: 'read_file_chunk', label: 'Read File Chunk', category: 'file', enabled: true, description: 'Read a bounded line range from large files' },
   { name: 'write_file', label: 'Write File', category: 'file', enabled: true, description: 'Create/overwrite files' },
   { name: 'update_file', label: 'Update File', category: 'file', enabled: true, description: 'Partial file edits' },
   { name: 'delete_file', label: 'Delete File', category: 'file', enabled: true, description: 'Remove files/folders' },
@@ -179,6 +190,9 @@ const DEFAULT_TOOL_CONFIGS: ToolConfig[] = [
   { name: 'copy_file', label: 'Copy File', category: 'file', enabled: true, description: 'Copy files/directories' },
   { name: 'move_file', label: 'Move File', category: 'file', enabled: true, description: 'Move/rename files' },
   { name: 'file_info', label: 'File Info', category: 'file', enabled: true, description: 'Get file metadata' },
+  { name: 'summarize_file', label: 'Summarize File', category: 'file', enabled: true, description: 'Preview structure before reading large files' },
+  { name: 'list_file_history', label: 'List File History', category: 'file', enabled: true, description: 'List safe snapshots for a file' },
+  { name: 'restore_file_history', label: 'Restore File Snapshot', category: 'file', enabled: true, description: 'Restore a file from workspace-local history' },
   { name: 'create_directory', label: 'Create Directory', category: 'folder', enabled: true, description: 'Create directories' },
   { name: 'match_files', label: 'Match Files', category: 'file', enabled: true, description: 'Glob pattern matching' },
   { name: 'duplicate_file', label: 'Duplicate File', category: 'file', enabled: true, description: 'Duplicate with _copy suffix' },
@@ -194,6 +208,7 @@ const DEFAULT_TOOL_CONFIGS: ToolConfig[] = [
   { name: 'browser_type', label: 'Type', category: 'browser', enabled: true, description: 'Type text into fields' },
   { name: 'browser_extract', label: 'Extract Content', category: 'browser', enabled: true, description: 'Extract text/HTML from page' },
   { name: 'browser_dom', label: 'Get DOM', category: 'browser', enabled: true, description: 'Get rendered DOM source' },
+  { name: 'browser_activate_tab', label: 'Activate Tab', category: 'browser', enabled: true, description: 'Switch active browser tab' },
   { name: 'browser_close_tab', label: 'Close Tab', category: 'browser', enabled: true, description: 'Close a browser tab' },
   { name: 'browser_new_tab', label: 'New Tab', category: 'browser', enabled: true, description: 'Open new browser tab' },
   { name: 'browser_crop', label: 'Crop Screenshot', category: 'browser', enabled: true, description: 'Crop region from screenshot' },
@@ -203,6 +218,7 @@ const DEFAULT_TOOL_CONFIGS: ToolConfig[] = [
   { name: 'save_global_memory', label: 'Save Global Memory', category: 'memory', enabled: true, description: 'Store data across all chats' },
   { name: 'read_global_memory', label: 'Read Global Memory', category: 'memory', enabled: true, description: 'Read app-wide stored data' },
   { name: 'log_attempt', label: 'Log Attempt', category: 'memory', enabled: true, description: 'Record failed approaches' },
+  { name: 'search_chat_messages', label: 'Search Messages', category: 'memory', enabled: true, description: 'Search current conversation messages' },
   { name: 'search_chat_history', label: 'Search History', category: 'memory', enabled: true, description: 'Search past conversations' },
   // Web/Search
   { name: 'web_search', label: 'Web Search', category: 'search', enabled: true, description: 'Search the web' },
@@ -222,7 +238,8 @@ const DEFAULT_TOOL_CONFIGS: ToolConfig[] = [
   { name: 'agent_summary_web', label: 'Summary Agent', category: 'agent', enabled: true, description: 'Web summary sub-agent' },
   { name: 'agent_research', label: 'Research Agent', category: 'agent', enabled: true, description: 'Research sub-agent' },
   { name: 'agent_browser', label: 'Browser Agent', category: 'agent', enabled: true, description: 'Browser automation sub-agent' },
-  { name: 'agent_workspace', label: 'Workspace Agent', category: 'agent', enabled: true, description: 'Workspace operations sub-agent' }
+  { name: 'agent_workspace', label: 'Workspace Agent', category: 'agent', enabled: true, description: 'Workspace operations sub-agent' },
+  { name: 'agent_folder', label: 'Folder Agent', category: 'agent', enabled: true, description: 'Folder operations sub-agent' }
 ]
 
 const loadToolConfigs = (): ToolConfig[] => {
@@ -258,6 +275,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     const convs = [conv, ...get().conversations]
     localStorage.setItem('acnoryx-conversations', JSON.stringify(convs))
     set({ conversations: convs, activeConversationId: conv.id })
+    // Write-through to disk (fire-and-forget)
+    const root = get().customRootDir
+    window.api?.saveConversation?.(conv.id, conv, root).catch(() => {})
   },
   updateConversation: (id, updates) => {
     const convs = get().conversations.map((c) =>
@@ -265,12 +285,21 @@ export const useAppStore = create<AppState>((set, get) => ({
     )
     localStorage.setItem('acnoryx-conversations', JSON.stringify(convs))
     set({ conversations: convs })
+    // Write-through to disk (fire-and-forget)
+    const updated = convs.find((c) => c.id === id)
+    if (updated) {
+      const root = get().customRootDir
+      window.api?.saveConversation?.(id, updated, root).catch(() => {})
+    }
   },
   deleteConversation: (id) => {
     const convs = get().conversations.filter((c) => c.id !== id)
     localStorage.setItem('acnoryx-conversations', JSON.stringify(convs))
     const activeId = get().activeConversationId === id ? null : get().activeConversationId
     set({ conversations: convs, activeConversationId: activeId })
+    // Delete from disk (fire-and-forget)
+    const root = get().customRootDir
+    window.api?.deleteConversationFile?.(id, root).catch(() => {})
   },
   initFirstConversation: () => {
     const state = get()
@@ -289,6 +318,8 @@ export const useAppStore = create<AppState>((set, get) => ({
         const convs = [newConv, ...existing]
         localStorage.setItem('acnoryx-conversations', JSON.stringify(convs))
         set({ conversations: convs, activeConversationId: newConv.id })
+        const root = get().customRootDir
+        window.api?.saveConversation?.(newConv.id, newConv, root).catch(() => {})
       }
     }
   },
@@ -300,7 +331,19 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({
       browserTabs: [...get().browserTabs, tab],
       activeBrowserTab: tab.id,
-      browserVisible: true
+      browserVisible: true,
+      rightSidebarVisible: true
+    })
+  },
+  upsertBrowserTab: (tab) => {
+    const existing = get().browserTabs.find((current) => current.id === tab.id)
+    set({
+      browserTabs: existing
+        ? get().browserTabs.map((current) => current.id === tab.id ? { ...current, ...tab } : current)
+        : [...get().browserTabs, tab],
+      activeBrowserTab: tab.id,
+      browserVisible: true,
+      rightSidebarVisible: true
     })
   },
   closeBrowserTab: (id) => {
@@ -308,14 +351,21 @@ export const useAppStore = create<AppState>((set, get) => ({
     const activeTab = get().activeBrowserTab === id
       ? (tabs.length > 0 ? tabs[0].id : null)
       : get().activeBrowserTab
+    const keepSidebarVisible = tabs.length > 0 ? get().rightSidebarVisible : get().terminalEntries.length > 0
     set({
       browserTabs: tabs,
       activeBrowserTab: activeTab,
-      browserVisible: tabs.length > 0
+      browserVisible: tabs.length > 0,
+      rightSidebarVisible: keepSidebarVisible
     })
   },
   setActiveBrowserTab: (id) => set({ activeBrowserTab: id }),
   setBrowserVisible: (visible) => set({ browserVisible: visible }),
+  showBrowserPanel: () => set({ browserVisible: true, rightSidebarVisible: true }),
+  hideBrowserPanel: () => set({
+    browserVisible: false,
+    rightSidebarVisible: get().terminalEntries.length > 0
+  }),
 
   settingsOpen: false,
   setSettingsOpen: (open) => set({ settingsOpen: open }),
@@ -448,5 +498,48 @@ export const useAppStore = create<AppState>((set, get) => ({
   setCustomRootDir: (dir) => {
     try { if (dir) localStorage.setItem('acnoryx-root-dir', dir); else localStorage.removeItem('acnoryx-root-dir') } catch { /* ignore */ }
     set({ customRootDir: dir })
+  },
+  resetAppState: () => {
+    const keys = [
+      'acnoryx-setup-done',
+      'acnoryx-provider',
+      'acnoryx-conversations',
+      'acnoryx-workspace-perms',
+      'acnoryx-workspace-path',
+      'acnoryx-memory',
+      'acnoryx-tool-configs',
+      'acnoryx-exec-mode',
+      'acnoryx-global-memory',
+      'acnoryx-root-dir'
+    ]
+    for (const key of keys) {
+      try { localStorage.removeItem(key) } catch { /* ignore */ }
+    }
+
+    set({
+      screen: 'splash',
+      providerConfig: DEFAULT_PROVIDER_CONFIG,
+      conversations: [],
+      activeConversationId: null,
+      browserTabs: [],
+      activeBrowserTab: null,
+      browserVisible: false,
+      settingsOpen: false,
+      isStreaming: false,
+      todoPlans: [],
+      activePlanId: null,
+      workspacePermissions: DEFAULT_PERMISSIONS,
+      workspacePath: null,
+      executionMode: 'ask',
+      memoryEntries: [],
+      toolConfigs: DEFAULT_TOOL_CONFIGS,
+      rightSidebarVisible: false,
+      terminalEntries: [],
+      agentSteps: [],
+      queuedMessages: [],
+      globalMemory: [],
+      subAgentTasks: [],
+      customRootDir: null
+    })
   }
 }))

@@ -15,7 +15,8 @@ export async function executeUpdatePlan(call: ToolCall): Promise<ToolResult> {
   const title = (call.arguments.title as string) || undefined
   const reason = call.arguments.reason as string
   const tasks = (call.arguments.tasks as unknown[]) || undefined
-  window.dispatchEvent(new CustomEvent('acnoryx:update-plan', { detail: { title, reason, tasks } }))
+  const completed = typeof call.arguments.completed === 'boolean' ? call.arguments.completed as boolean : undefined
+  window.dispatchEvent(new CustomEvent('acnoryx:update-plan', { detail: { title, reason, tasks, completed } }))
   return { toolCallId: call.id, name: call.name, result: `Plan updated: ${reason}`, success: true }
 }
 

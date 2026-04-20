@@ -28,6 +28,13 @@ declare interface Window {
     getRootDir: () => Promise<string>
     migrateRootDir: (oldRoot: string, newRoot: string) => Promise<{ success: boolean; moved: number; error?: string }>
     onMigrationProgress: (cb: (progress: { done: number; total: number }) => void) => () => void
+    saveMessageAttachments: (workspacePath: string, messageId: string, attachments: Array<{ name: string; content?: string; dataUrl?: string }>) => Promise<Array<{ name: string; savedPath: string }> | { error: string }>
+    // Conversation disk persistence
+    saveConversation: (convId: string, data: object, customRoot?: string | null) => Promise<{ success: boolean; error?: string }>
+    loadConversations: (customRoot?: string | null) => Promise<object[]>
+    deleteConversationFile: (convId: string, customRoot?: string | null) => Promise<{ success: boolean; error?: string }>
+    searchConversations: (query: string, maxResults: number, customRoot?: string | null) => Promise<Array<{ convId: string; title: string; excerpt: string; timestamp: number }>>
+    resetAppData: (customRoot?: string | null) => Promise<{ success: boolean; error?: string }>
     tools: {
       readFile: (workspace: string | null, path: string) => Promise<string>
       writeFile: (workspace: string | null, path: string, content: string) => Promise<string>
@@ -42,6 +49,10 @@ declare interface Window {
       fileExists: (workspace: string | null, path: string) => Promise<string>
       matchFiles: (workspace: string | null, pattern: string, path: string) => Promise<string>
       duplicateFile: (workspace: string | null, path: string) => Promise<string>
+      readFileChunk: (workspace: string | null, path: string, startLine?: number, maxLines?: number) => Promise<string>
+      summarizeFile: (workspace: string | null, path: string) => Promise<string>
+      listFileHistory: (workspace: string | null, path: string) => Promise<string>
+      restoreFileHistory: (workspace: string | null, path: string, snapshot: string) => Promise<string>
       runCommand: (workspace: string | null, command: string, cwd?: string) => Promise<string>
       saveMemory: (workspace: string | null, key: string, value: string) => Promise<string>
       readMemory: (workspace: string | null, key?: string) => Promise<string>
@@ -52,15 +63,16 @@ declare interface Window {
       initWorkspace: (workspace: string, sourcePath?: string) => Promise<string>
       resetWorkspace: (workspace: string) => Promise<string>
       exportWorkspace: (workspace: string, targetPath: string) => Promise<string>
-      browserNavigate: (url: string) => Promise<string>
-      browserScreenshot: (fullPage: boolean) => Promise<string>
-      browserClick: (selector?: string, x?: number, y?: number) => Promise<string>
-      browserType: (selector: string | undefined, text: string, submit: boolean) => Promise<string>
-      browserExtract: (selector: string, attribute?: string) => Promise<string>
-      browserDom: (selector?: string) => Promise<string>
+      browserNavigate: (url: string, tabId?: string) => Promise<string>
+      browserScreenshot: (fullPage: boolean, tabId?: string) => Promise<string>
+      browserClick: (selector?: string, x?: number, y?: number, tabId?: string) => Promise<string>
+      browserType: (selector: string | undefined, text: string, submit: boolean, tabId?: string) => Promise<string>
+      browserExtract: (selector: string, attribute?: string, tabId?: string) => Promise<string>
+      browserDom: (selector?: string, tabId?: string) => Promise<string>
       browserNewTab: (url: string) => Promise<string>
       browserCloseTab: (tabId?: string) => Promise<string>
-      browserCrop: (x: number, y: number, width: number, height: number) => Promise<string>
+      browserActivateTab: (tabId: string) => Promise<string>
+      browserCrop: (x: number, y: number, width: number, height: number, tabId?: string) => Promise<string>
       webSearch: (query: string, engine: string, numResults: number) => Promise<string>
       webScrape: (url: string, maxLength: number) => Promise<string>
       saveGlobalMemory: (key: string, value: string) => Promise<string>

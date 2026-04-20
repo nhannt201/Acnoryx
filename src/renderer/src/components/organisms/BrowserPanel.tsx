@@ -3,6 +3,7 @@ import { X, Globe, ExternalLink, AlertTriangle } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { IconButton, Input } from '@/components/atoms'
 import { useAppStore } from '@/stores/appStore'
+import { extractTabId, extractTitle, extractVisitedUrl } from '@/utils/browserState'
 import styles from './BrowserPanel.module.css'
 
 export function BrowserPanel() {
@@ -11,7 +12,7 @@ export function BrowserPanel() {
   const activeBrowserTab = useAppStore((s) => s.activeBrowserTab)
   const closeBrowserTab = useAppStore((s) => s.closeBrowserTab)
   const setActiveBrowserTab = useAppStore((s) => s.setActiveBrowserTab)
-  const addBrowserTab = useAppStore((s) => s.addBrowserTab)
+  const upsertBrowserTab = useAppStore((s) => s.upsertBrowserTab)
 
   const [urlInput, setUrlInput] = useState('')
   const [failedUrls, setFailedUrls] = useState<Record<string, string>>({}) // tabId -> errorDesc
@@ -44,21 +45,51 @@ export function BrowserPanel() {
     }
   }, [activeTab?.id, activeTab?.url])
 
-  const handleNavigate = () => {
+  const handleNavigate = async () => {
     const url = urlInput.trim()
     if (!url) return
 
     const fullUrl = url.startsWith('http') ? url : `https://${url}`
 
     if (activeTab) {
-      const tabs = browserTabs.map((tab) =>
-        tab.id === activeTab.id ? { ...tab, url: fullUrl } : tab
-      )
-      useAppStore.setState({ browserTabs: tabs })
+      try {
+        const result = await window.api.tools.browserNavigate(fullUrl, activeTab.id)
+        const title = extractTitle(result)
+        upsertBrowserTab({
+          id: extractTabId(result) || activeTab.id,
+          url: extractVisitedUrl(result) || fullUrl,
+          title: title || activeTab.title || fullUrl
+        })
+      } catch {
+        upsertBrowserTab({
+          id: activeTab.id,
+          url: fullUrl,
+          title: activeTab.title || fullUrl
+        })
+      }
     } else {
-      addBrowserTab({ id: crypto.randomUUID(), url: fullUrl, title: url })
+      try {
+        const result = await window.api.tools.browserNewTab(fullUrl)
+        upsertBrowserTab({
+          id: extractTabId(result) || crypto.randomUUID(),
+          url: extractVisitedUrl(result) || fullUrl,
+          title: extractTitle(result) || url
+        })
+      } catch {
+        upsertBrowserTab({ id: crypto.randomUUID(), url: fullUrl, title: url })
+      }
     }
     setUrlInput('')
+  }
+
+  const handleTabActivate = (tabId: string) => {
+    setActiveBrowserTab(tabId)
+    window.api.tools.browserActivateTab(tabId).catch(() => {})
+  }
+
+  const handleTabClose = (tabId: string) => {
+    closeBrowserTab(tabId)
+    window.api.tools.browserCloseTab(tabId).catch(() => {})
   }
 
   if (browserTabs.length === 0) {
@@ -89,13 +120,13 @@ export function BrowserPanel() {
           <div
             key={tab.id}
             className={`${styles.tab} ${tab.id === activeBrowserTab ? styles.activeTab : ''}`}
-            onClick={() => setActiveBrowserTab(tab.id)}
+            onClick={() => handleTabActivate(tab.id)}
           >
             <span className={styles.tabTitle}>{tab.title || tab.url}</span>
             <IconButton
               icon={<X />}
               size="sm"
-              onClick={(e) => { e.stopPropagation(); closeBrowserTab(tab.id) }}
+              onClick={(e) => { e.stopPropagation(); handleTabClose(tab.id) }}
               tooltip={t('browser.close')}
             />
           </div>

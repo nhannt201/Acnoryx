@@ -39,6 +39,113 @@ async function gitExec(workspace: string, args: string): Promise<string> {
   return (stdout + stderr).trim()
 }
 
+function slugifyMemoryKey(key: string): string {
+  const slug = key
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+  return slug || 'memory-entry'
+}
+
+async function ensureAcnoryxPaths(workspace: string): Promise<{ acnoryxDir: string; memoryDir: string; memoryIndexFile: string }> {
+  const legacyDir = join(workspace, '.acnoryx')
+  const acnoryxDir = workspace
+  const memoryDir = join(workspace, 'memory')
+
+  if (existsSync(legacyDir)) {
+    const migratableEntries = ['research', 'web-summaries', 'memory', 'attachments', 'file-history', 'browser-data', 'MEMORY.md', 'browser-history.json']
+    for (const entry of migratableEntries) {
+      const sourcePath = join(legacyDir, entry)
+      const targetPath = join(workspace, entry)
+      if (!existsSync(sourcePath)) continue
+      if (!existsSync(targetPath)) {
+        await rename(sourcePath, targetPath)
+        continue
+      }
+      const sourceStat = await stat(sourcePath)
+      const targetStat = await stat(targetPath)
+      if (sourceStat.isDirectory() && targetStat.isDirectory()) {
+        await cp(sourcePath, targetPath, { recursive: true, force: false, errorOnExist: false })
+      }
+      await rm(sourcePath, { recursive: true, force: true })
+    }
+    await rm(legacyDir, { recursive: true, force: true })
+  }
+
+  await mkdir(memoryDir, { recursive: true })
+  await mkdir(join(workspace, 'research'), { recursive: true })
+  await mkdir(join(workspace, 'web-summaries'), { recursive: true })
+  await mkdir(join(workspace, 'attachments'), { recursive: true })
+  await mkdir(join(workspace, 'file-history'), { recursive: true })
+  await mkdir(join(workspace, 'browser-data'), { recursive: true })
+
+  const memoryIndexFile = join(acnoryxDir, 'MEMORY.md')
+  if (!existsSync(memoryIndexFile)) {
+    await writeFile(memoryIndexFile, '# MEMORY\n\nPersistent workspace memory index.\n\n## Entries\n', 'utf-8')
+  }
+  const browserHistoryFile = join(acnoryxDir, 'browser-history.json')
+  if (!existsSync(browserHistoryFile)) {
+    await writeFile(browserHistoryFile, '[]', 'utf-8')
+  }
+
+  return {
+    acnoryxDir,
+    memoryDir,
+    memoryIndexFile
+  }
+}
+
+function sanitizeHistorySegment(value: string): string {
+  const normalized = value.replace(/[\\/:*?"<>|]/g, '_').replace(/\s+/g, '-')
+  return normalized.replace(/_+/g, '_').replace(/-+/g, '-').slice(0, 80) || 'file'
+}
+
+function summarizeTextChunk(text: string): string {
+  const lines = text.split(/\r?\n/)
+  const nonEmpty = lines.filter((line) => line.trim().length > 0)
+  const previewLines = nonEmpty.slice(0, 5).map((line) => line.trim().slice(0, 160))
+  return previewLines.join('\n')
+}
+
+async function saveFileSnapshot(workspace: string, path: string, content: string, reason?: string): Promise<string> {
+  const { acnoryxDir } = await ensureAcnoryxPaths(workspace)
+  const historyDir = join(acnoryxDir, 'file-history', sanitizeHistorySegment(path))
+  await mkdir(historyDir, { recursive: true })
+  const timestamp = new Date().toISOString().replace(/[:.]/g, '-')
+  const snapshotName = `${timestamp}.json`
+  const snapshotPath = join(historyDir, snapshotName)
+  const payload = {
+    path,
+    reason: reason || 'auto snapshot',
+    timestamp: new Date().toISOString(),
+    content
+  }
+  await writeFile(snapshotPath, JSON.stringify(payload, null, 2), 'utf-8')
+  return relative(workspace, snapshotPath).replace(/\\/g, '/')
+}
+
+async function readTextIfExists(filePath: string): Promise<string | null> {
+  try {
+    return await readFile(filePath, 'utf-8')
+  } catch {
+    return null
+  }
+}
+
+async function upsertMemoryIndex(memoryIndexFile: string, key: string, topicPath: string, preview?: string): Promise<void> {
+  const header = '# MEMORY\n\nPersistent workspace memory index.\n\n## Entries\n'
+  const current = (await readTextIfExists(memoryIndexFile)) || header
+  const normalizedPreview = preview?.replace(/\s+/g, ' ').trim().slice(0, 120)
+  const nextLine = `- ${key} -> ${topicPath}${normalizedPreview ? ` :: ${normalizedPreview}` : ''}`
+  const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const matcher = new RegExp(`^- ${escapedKey} -> .*?$`, 'm')
+  const updated = matcher.test(current)
+    ? current.replace(matcher, nextLine)
+    : `${current.trimEnd()}\n${nextLine}\n`
+  await writeFile(memoryIndexFile, updated, 'utf-8')
+}
+
 export function registerToolHandlers(): void {
   // === FILE OPERATIONS ===
 
@@ -59,6 +166,14 @@ export function registerToolHandlers(): void {
     if (!existsSync(dir)) {
       await mkdir(dir, { recursive: true })
     }
+    if (workspace && existsSync(fullPath)) {
+      try {
+        const existing = await readFile(fullPath, 'utf-8')
+        await saveFileSnapshot(workspace, path, existing, 'before write_file overwrite')
+      } catch {
+        // ignore snapshot failure for unreadable/binary files
+      }
+    }
     await writeFile(fullPath, String(content), 'utf-8')
     return `File written: ${path}`
   })
@@ -69,6 +184,9 @@ export function registerToolHandlers(): void {
     if (!content.includes(oldContent)) {
       throw new Error(`Could not find the specified content to replace in ${path}`)
     }
+    if (workspace) {
+      await saveFileSnapshot(workspace, path, content, 'before update_file')
+    }
     const updated = content.replace(oldContent, newContent)
     await writeFile(fullPath, updated, 'utf-8')
     return `File updated: ${path}`
@@ -76,6 +194,17 @@ export function registerToolHandlers(): void {
 
   ipcMain.handle('tools:deleteFile', async (_, workspace: string | null, path: string) => {
     const fullPath = safePath(workspace, path)
+    if (workspace && existsSync(fullPath)) {
+      try {
+        const current = await stat(fullPath)
+        if (current.isFile()) {
+          const content = await readFile(fullPath, 'utf-8')
+          await saveFileSnapshot(workspace, path, content, 'before delete_file')
+        }
+      } catch {
+        // ignore snapshot failure for unreadable/binary files
+      }
+    }
     await rm(fullPath, { recursive: true })
     return `Deleted: ${path}`
   })
@@ -235,6 +364,83 @@ export function registerToolHandlers(): void {
     return `Duplicated: ${path} → ${relDest}`
   })
 
+  ipcMain.handle('tools:readFileChunk', async (_, workspace: string | null, path: string, startLine?: number, maxLines?: number) => {
+    const fullPath = safePath(workspace, path)
+    const content = await readFile(fullPath, 'utf-8')
+    const lines = content.split(/\r?\n/)
+    const from = Math.max(1, Number(startLine || 1))
+    const limit = Math.min(Math.max(1, Number(maxLines || 200)), 500)
+    const slice = lines.slice(from - 1, from - 1 + limit)
+    const endLine = Math.min(lines.length, from + slice.length - 1)
+    return JSON.stringify({
+      path,
+      startLine: from,
+      endLine,
+      totalLines: lines.length,
+      hasMore: endLine < lines.length,
+      content: slice.join('\n')
+    }, null, 2)
+  })
+
+  ipcMain.handle('tools:summarizeFile', async (_, workspace: string | null, path: string) => {
+    const fullPath = safePath(workspace, path)
+    const s = await stat(fullPath)
+    if (!s.isFile()) throw new Error('summarizeFile only supports files')
+    const content = await readFile(fullPath, 'utf-8')
+    const lines = content.split(/\r?\n/)
+    const summary = {
+      path,
+      size: s.size,
+      totalLines: lines.length,
+      firstNonEmptyLine: lines.find((line) => line.trim().length > 0) || '',
+      preview: summarizeTextChunk(content),
+      truncated: content.length > 4000
+    }
+    return JSON.stringify(summary, null, 2)
+  })
+
+  ipcMain.handle('tools:listFileHistory', async (_, workspace: string | null, path: string) => {
+    if (!workspace) throw new Error('No workspace selected')
+    const { acnoryxDir } = await ensureAcnoryxPaths(workspace)
+    const historyDir = join(acnoryxDir, 'file-history', sanitizeHistorySegment(path))
+    if (!existsSync(historyDir)) return '[]'
+    const entries = await readdir(historyDir, { withFileTypes: true })
+    const snapshots = [] as Array<{ snapshot: string; timestamp: string; reason: string }>
+    for (const entry of entries) {
+      if (!entry.isFile() || !entry.name.endsWith('.json')) continue
+      try {
+        const payload = JSON.parse(await readFile(join(historyDir, entry.name), 'utf-8'))
+        snapshots.push({
+          snapshot: entry.name,
+          timestamp: payload.timestamp || entry.name.replace(/\.json$/i, ''),
+          reason: payload.reason || 'snapshot'
+        })
+      } catch {
+        // ignore broken snapshot entries
+      }
+    }
+    snapshots.sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+    return JSON.stringify(snapshots, null, 2)
+  })
+
+  ipcMain.handle('tools:restoreFileHistory', async (_, workspace: string | null, path: string, snapshot: string) => {
+    if (!workspace) throw new Error('No workspace selected')
+    const fullPath = safePath(workspace, path)
+    const { acnoryxDir } = await ensureAcnoryxPaths(workspace)
+    const historyDir = join(acnoryxDir, 'file-history', sanitizeHistorySegment(path))
+    const snapshotPath = join(historyDir, snapshot)
+    if (!existsSync(snapshotPath)) throw new Error(`Snapshot not found: ${snapshot}`)
+    const payload = JSON.parse(await readFile(snapshotPath, 'utf-8')) as { content?: string }
+    const currentContent = existsSync(fullPath) ? await readFile(fullPath, 'utf-8') : ''
+    await saveFileSnapshot(workspace, path, currentContent, `before restore ${snapshot}`)
+    const dir = dirname(fullPath)
+    if (!existsSync(dir)) {
+      await mkdir(dir, { recursive: true })
+    }
+    await writeFile(fullPath, payload.content || '', 'utf-8')
+    return `Restored ${path} from ${snapshot}`
+  })
+
   // === TERMINAL ===
 
   ipcMain.handle('tools:runCommand', async (_, workspace: string | null, command: string, cwd?: string) => {
@@ -274,59 +480,60 @@ export function registerToolHandlers(): void {
 
   ipcMain.handle('tools:saveMemory', async (_, workspace: string | null, key: string, value: string) => {
     if (!workspace) throw new Error('No workspace selected')
-    const memoryDir = join(workspace, '.acnoryx')
-    const memoryFile = join(memoryDir, 'memory.json')
-
-    if (!existsSync(memoryDir)) {
-      await mkdir(memoryDir, { recursive: true })
-    }
-
-    let memory: Record<string, string> = {}
-    if (existsSync(memoryFile)) {
-      try {
-        const content = await readFile(memoryFile, 'utf-8')
-        memory = JSON.parse(content)
-      } catch { /* start fresh */ }
-    }
-
-    memory[key] = value
-    await writeFile(memoryFile, JSON.stringify(memory, null, 2), 'utf-8')
-    return `Memory saved: ${key}`
+    const { memoryDir, memoryIndexFile } = await ensureAcnoryxPaths(workspace)
+    const slug = slugifyMemoryKey(key)
+    const topicFile = join(memoryDir, `${slug}.md`)
+    const topicPath = `memory/${slug}.md`
+    const body = `# ${key}\n\n${String(value || '').trim()}\n\nUpdated: ${new Date().toISOString()}\n`
+    await writeFile(topicFile, body, 'utf-8')
+    await upsertMemoryIndex(memoryIndexFile, key, topicPath, value)
+    return `Memory saved: ${key} -> ${topicPath}`
   })
 
   ipcMain.handle('tools:readMemory', async (_, workspace: string | null, key?: string) => {
     if (!workspace) throw new Error('No workspace selected')
-    const memoryFile = join(workspace, '.acnoryx', 'memory.json')
+    const { acnoryxDir, memoryDir, memoryIndexFile } = await ensureAcnoryxPaths(workspace)
+    if (!key) {
+      return (await readTextIfExists(memoryIndexFile)) || '# MEMORY\n\n(no entries yet)'
+    }
 
-    if (!existsSync(memoryFile)) return key ? '(not found)' : '{}'
+    const slug = slugifyMemoryKey(key)
+    const topicFile = join(memoryDir, `${slug}.md`)
+    if (existsSync(topicFile)) {
+      return await readFile(topicFile, 'utf-8')
+    }
 
-    const content = await readFile(memoryFile, 'utf-8')
-    const memory = JSON.parse(content)
-    if (key) return memory[key] || '(not found)'
-    return JSON.stringify(memory, null, 2)
+    const indexContent = await readTextIfExists(memoryIndexFile)
+    if (indexContent) {
+      const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      const match = indexContent.match(new RegExp(`^- ${escapedKey} -> ([^\s]+)`, 'm'))
+      if (match) {
+        const indexedFile = join(acnoryxDir, ...match[1].split('/'))
+        if (existsSync(indexedFile)) {
+          return await readFile(indexedFile, 'utf-8')
+        }
+      }
+    }
+
+    return '(not found)'
   })
 
   ipcMain.handle('tools:logAttempt', async (_, workspace: string | null, task: string, approach: string, error: string, lesson: string) => {
     if (!workspace) throw new Error('No workspace selected')
-    const memoryDir = join(workspace, '.acnoryx')
-    const failFile = join(memoryDir, 'failures.json')
-
-    if (!existsSync(memoryDir)) {
-      await mkdir(memoryDir, { recursive: true })
-    }
-
-    let failures: Array<{ task: string; approach: string; error: string; lesson: string; timestamp: number }> = []
-    if (existsSync(failFile)) {
-      try {
-        const content = await readFile(failFile, 'utf-8')
-        failures = JSON.parse(content)
-      } catch { /* start fresh */ }
-    }
-
-    failures.push({ task, approach, error, lesson, timestamp: Date.now() })
-    // Keep last 100 entries max
-    if (failures.length > 100) failures = failures.slice(-100)
-    await writeFile(failFile, JSON.stringify(failures, null, 2), 'utf-8')
+    const { memoryDir, memoryIndexFile } = await ensureAcnoryxPaths(workspace)
+    const attemptsFile = join(memoryDir, 'attempts.md')
+    const existing = await readTextIfExists(attemptsFile)
+    const entry = [
+      `## ${new Date().toISOString()}`,
+      `- Task: ${task}`,
+      `- Approach: ${approach}`,
+      `- Error: ${error}`,
+      `- Lesson: ${lesson}`,
+      ''
+    ].join('\n')
+    const content = existing ? `${existing.trimEnd()}\n\n${entry}` : `# Attempts\n\n${entry}`
+    await writeFile(attemptsFile, content, 'utf-8')
+    await upsertMemoryIndex(memoryIndexFile, 'Attempts', 'memory/attempts.md', `Latest lesson: ${lesson}`)
     return `Failure logged for task: "${task}" - Lesson: "${lesson}"`
   })
 
@@ -346,10 +553,10 @@ export function registerToolHandlers(): void {
     // Check if it's a git repo, if not init it
     if (!existsSync(join(workspace, '.git'))) {
       await gitExec(workspace, 'init')
-      // Create .gitignore for .acnoryx internal files
+      // Create .gitignore for internal browser state
       const gitignore = join(workspace, '.gitignore')
       if (!existsSync(gitignore)) {
-        await writeFile(gitignore, 'node_modules/\n.acnoryx/browser-data/\n', 'utf-8')
+        await writeFile(gitignore, 'node_modules/\nbrowser-data/\n', 'utf-8')
       }
     }
     await gitExec(workspace, 'add -A')
@@ -377,18 +584,12 @@ export function registerToolHandlers(): void {
       await cp(sourcePath, workspace, { recursive: true })
     }
 
-    // Initialize .acnoryx directory
-    const acnoryxDir = join(workspace, '.acnoryx')
-    if (!existsSync(acnoryxDir)) {
-      await mkdir(acnoryxDir, { recursive: true })
-      await writeFile(join(acnoryxDir, 'memory.json'), '{}', 'utf-8')
-      await writeFile(join(acnoryxDir, 'failures.json'), '[]', 'utf-8')
-    }
+    await ensureAcnoryxPaths(workspace)
 
     // Initialize git repo
     if (!existsSync(join(workspace, '.git'))) {
       await gitExec(workspace, 'init')
-      await writeFile(join(workspace, '.gitignore'), 'node_modules/\n.acnoryx/browser-data/\n', 'utf-8')
+      await writeFile(join(workspace, '.gitignore'), 'node_modules/\nbrowser-data/\n', 'utf-8')
       await gitExec(workspace, 'add -A')
       await gitExec(workspace, 'commit -m "Initial workspace setup" --allow-empty')
     }
@@ -404,11 +605,7 @@ export function registerToolHandlers(): void {
       if (entry === '.git') continue
       await rm(join(workspace, entry), { recursive: true })
     }
-    // Re-create .acnoryx
-    const acnoryxDir = join(workspace, '.acnoryx')
-    await mkdir(acnoryxDir, { recursive: true })
-    await writeFile(join(acnoryxDir, 'memory.json'), '{}', 'utf-8')
-    await writeFile(join(acnoryxDir, 'failures.json'), '[]', 'utf-8')
+    await ensureAcnoryxPaths(workspace)
     await gitExec(workspace, 'add -A')
     await gitExec(workspace, 'commit -m "Workspace reset" --allow-empty')
     return 'Workspace reset complete'
@@ -418,14 +615,14 @@ export function registerToolHandlers(): void {
     if (!workspace || !existsSync(workspace)) throw new Error('Workspace not found')
     if (!targetPath) throw new Error('Target path required')
 
-    // Copy workspace to target, excluding .git and .acnoryx
+    // Copy workspace to target, excluding internal metadata
     if (!existsSync(targetPath)) {
       await mkdir(targetPath, { recursive: true })
     }
 
     const entries = await readdir(workspace, { withFileTypes: true })
     for (const entry of entries) {
-      if (['.git', '.acnoryx', 'node_modules'].includes(entry.name)) continue
+      if (['.git', '.acnoryx', 'node_modules', 'memory', 'research', 'web-summaries', 'attachments', 'file-history', 'browser-data', 'MEMORY.md', 'browser-history.json'].includes(entry.name)) continue
       const src = join(workspace, entry.name)
       const dst = join(targetPath, entry.name)
       await cp(src, dst, { recursive: true })
@@ -437,12 +634,15 @@ export function registerToolHandlers(): void {
   // === BROWSER (Playwright-based) ===
 
   let browserContext: {
-    page: { goto: Function; screenshot: Function; click: Function; fill: Function; evaluate: Function; content: Function; close: Function } | null
-    browser: { close: Function } | null
-  } = { page: null, browser: null }
+    browser: any | null
+    tabs: Map<string, any>
+    activeTabId: string | null
+  } = { browser: null, tabs: new Map(), activeTabId: null }
+
+  const createBrowserTabId = () => `tab_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`
 
   async function ensureBrowser(): Promise<typeof browserContext> {
-    if (browserContext.page) return browserContext
+    if (browserContext.browser) return browserContext
 
     try {
       // Dynamic import playwright - it may not be installed
@@ -455,45 +655,87 @@ export function registerToolHandlers(): void {
         viewport: { width: 1280, height: 720 }
       })
       const page = await context.newPage()
-      browserContext = { page: page as unknown as typeof browserContext.page, browser: browser as unknown as typeof browserContext.browser }
+      const initialTabId = createBrowserTabId()
+      browserContext = {
+        browser,
+        tabs: new Map([[initialTabId, page]]),
+        activeTabId: initialTabId
+      }
       return browserContext
     } catch {
       throw new Error('Browser automation requires Playwright. Install it with: npm install playwright')
     }
   }
 
-  ipcMain.handle('tools:browserNavigate', async (_, url: string) => {
-    const { page } = await ensureBrowser()
-    if (!page) throw new Error('Browser not available')
-    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 })
-    const title = await page.evaluate(() => document.title)
-    const bodyText = await page.evaluate(() => document.body?.innerText?.slice(0, 3000) || '')
-    return `Navigated to: ${url}\nTitle: ${title}\nContent preview:\n${bodyText}`
+  async function getBrowserTab(tabId?: string, createIfMissing = true): Promise<{ tabId: string; page: any }> {
+    const context = await ensureBrowser()
+
+    if (tabId && context.tabs.has(tabId)) {
+      context.activeTabId = tabId
+      return { tabId, page: context.tabs.get(tabId) }
+    }
+
+    if (context.activeTabId && context.tabs.has(context.activeTabId)) {
+      return { tabId: context.activeTabId, page: context.tabs.get(context.activeTabId) }
+    }
+
+    if (!createIfMissing) {
+      throw new Error('No browser tab available')
+    }
+
+    const pwContext = context.browser.contexts()[0]
+    const page = await pwContext.newPage()
+    const newTabId = createBrowserTabId()
+    context.tabs.set(newTabId, page)
+    context.activeTabId = newTabId
+    return { tabId: newTabId, page }
+  }
+
+  async function getPageTitle(page: any): Promise<string> {
+    try {
+      return await page.evaluate(() => document.title || '')
+    } catch {
+      return ''
+    }
+  }
+
+  ipcMain.handle('tools:browserActivateTab', async (_, tabId: string) => {
+    const context = await ensureBrowser()
+    if (!context.tabs.has(tabId)) throw new Error(`Unknown browser tab: ${tabId}`)
+    context.activeTabId = tabId
+    const page = context.tabs.get(tabId)
+    const title = await getPageTitle(page)
+    return `Active tab ID: ${tabId}\nTitle: ${title}`
   })
 
-  ipcMain.handle('tools:browserScreenshot', async (_, fullPage: boolean) => {
-    const { page } = await ensureBrowser()
-    if (!page) throw new Error('Browser not available')
+  ipcMain.handle('tools:browserNavigate', async (_, url: string, tabId?: string) => {
+    const { page, tabId: resolvedTabId } = await getBrowserTab(tabId)
+    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 })
+    const title = await getPageTitle(page)
+    const bodyText = await page.evaluate(() => document.body?.innerText?.slice(0, 3000) || '')
+    return `Tab ID: ${resolvedTabId}\nNavigated to: ${page.url()}\nTitle: ${title}\nContent preview:\n${bodyText}`
+  })
+
+  ipcMain.handle('tools:browserScreenshot', async (_, fullPage: boolean, tabId?: string) => {
+    const { page } = await getBrowserTab(tabId, false)
     const buffer = await page.screenshot({ fullPage, type: 'png' })
     return `data:image/png;base64,${Buffer.from(buffer).toString('base64')}`
   })
 
-  ipcMain.handle('tools:browserClick', async (_, selector?: string, x?: number, y?: number) => {
-    const { page } = await ensureBrowser()
-    if (!page) throw new Error('Browser not available')
+  ipcMain.handle('tools:browserClick', async (_, selector?: string, x?: number, y?: number, tabId?: string) => {
+    const { page, tabId: resolvedTabId } = await getBrowserTab(tabId, false)
     if (selector) {
       await page.click(selector, { timeout: 10000 })
-      return `Clicked element: ${selector}`
+      return `Tab ID: ${resolvedTabId}\nClicked element: ${selector}`
     } else if (x !== undefined && y !== undefined) {
       await page.click(`body`, { position: { x, y } })
-      return `Clicked at position (${x}, ${y})`
+      return `Tab ID: ${resolvedTabId}\nClicked at position (${x}, ${y})`
     }
     throw new Error('Either selector or x,y coordinates required')
   })
 
-  ipcMain.handle('tools:browserType', async (_, selector: string | undefined, text: string, submit: boolean) => {
-    const { page } = await ensureBrowser()
-    if (!page) throw new Error('Browser not available')
+  ipcMain.handle('tools:browserType', async (_, selector: string | undefined, text: string, submit: boolean, tabId?: string) => {
+    const { page, tabId: resolvedTabId } = await getBrowserTab(tabId, false)
     if (selector) {
       await page.fill(selector, text)
       if (submit) {
@@ -502,14 +744,13 @@ export function registerToolHandlers(): void {
           el?.dispatchEvent(new KeyboardEvent('keypress', { key: 'Enter' }))
         }, selector)
       }
-      return `Typed "${text.slice(0, 50)}${text.length > 50 ? '...' : ''}" into ${selector}${submit ? ' and submitted' : ''}`
+      return `Tab ID: ${resolvedTabId}\nTyped "${text.slice(0, 50)}${text.length > 50 ? '...' : ''}" into ${selector}${submit ? ' and submitted' : ''}`
     }
     throw new Error('Selector required for typing')
   })
 
-  ipcMain.handle('tools:browserExtract', async (_, selector: string, attribute?: string) => {
-    const { page } = await ensureBrowser()
-    if (!page) throw new Error('Browser not available')
+  ipcMain.handle('tools:browserExtract', async (_, selector: string, attribute?: string, tabId?: string) => {
+    const { page, tabId: resolvedTabId } = await getBrowserTab(tabId, false)
     const result = await page.evaluate(({ sel, attr }: { sel: string; attr?: string }) => {
       const elements = document.querySelectorAll(sel)
       return Array.from(elements).map((el) => {
@@ -517,12 +758,11 @@ export function registerToolHandlers(): void {
         return (el as HTMLElement).textContent || ''
       }).join('\n')
     }, { sel: selector, attr: attribute })
-    return result || '(no content found)'
+    return `Tab ID: ${resolvedTabId}\n${result || '(no content found)'}`
   })
 
-  ipcMain.handle('tools:browserDom', async (_, selector?: string) => {
-    const { page } = await ensureBrowser()
-    if (!page) throw new Error('Browser not available')
+  ipcMain.handle('tools:browserDom', async (_, selector?: string, tabId?: string) => {
+    const { page, tabId: resolvedTabId } = await getBrowserTab(tabId, false)
     const result = await page.evaluate((sel?: string) => {
       const root = sel ? document.querySelector(sel) : document.body
       if (!root) return '(element not found)'
@@ -580,43 +820,46 @@ export function registerToolHandlers(): void {
       }
       return result
     }, selector)
-    return result || '(empty page)'
+    return `Tab ID: ${resolvedTabId}\n${result || '(empty page)'}`
   })
 
   // Browser new tab
   ipcMain.handle('tools:browserNewTab', async (_, url: string) => {
-    const { browser } = await ensureBrowser()
-    if (!browser) throw new Error('Browser not available')
-    const context = (browser as any).contexts()[0]
-    const page = await context.newPage()
+    const context = await ensureBrowser()
+    const pwContext = context.browser.contexts()[0]
+    const page = await pwContext.newPage()
+    const newTabId = createBrowserTabId()
+    context.tabs.set(newTabId, page)
+    context.activeTabId = newTabId
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 })
-    const title = await page.evaluate(() => document.title)
-    // Update reference to new page
-    browserContext.page = page
-    return `Opened new tab: ${url}\nTitle: ${title}`
+    const title = await getPageTitle(page)
+    return `Tab ID: ${newTabId}\nOpened new tab: ${page.url()}\nTitle: ${title}`
   })
 
   // Browser close tab
-  ipcMain.handle('tools:browserCloseTab', async (_) => {
-    const { page } = await ensureBrowser()
-    if (!page) throw new Error('Browser not available')
-    await page.close()
-    // Switch to remaining page if any
-    const context = (browserContext.browser as any).contexts()[0]
-    const pages = context.pages()
-    if (pages.length > 0) {
-      browserContext.page = pages[pages.length - 1]
-      const title = await browserContext.page!.evaluate(() => document.title)
-      return `Tab closed. Switched to: ${title}`
+  ipcMain.handle('tools:browserCloseTab', async (_, tabId?: string) => {
+    const context = await ensureBrowser()
+    const closingTabId = tabId || context.activeTabId
+    if (!closingTabId || !context.tabs.has(closingTabId)) {
+      throw new Error('Browser tab not found')
     }
-    browserContext.page = null
-    return 'Tab closed. No tabs remaining.'
+    const page = context.tabs.get(closingTabId)
+    await page.close()
+    context.tabs.delete(closingTabId)
+
+    const remainingTabId = Array.from(context.tabs.keys()).pop() || null
+    context.activeTabId = remainingTabId
+    if (remainingTabId) {
+      const remainingPage = context.tabs.get(remainingTabId)
+      const title = await getPageTitle(remainingPage)
+      return `Closed tab ID: ${closingTabId}\nActive tab ID: ${remainingTabId}\nTitle: ${title}`
+    }
+    return `Closed tab ID: ${closingTabId}\nNo tabs remaining.`
   })
 
   // Browser crop screenshot
-  ipcMain.handle('tools:browserCrop', async (_, x: number, y: number, width: number, height: number) => {
-    const { page } = await ensureBrowser()
-    if (!page) throw new Error('Browser not available')
+  ipcMain.handle('tools:browserCrop', async (_, x: number, y: number, width: number, height: number, tabId?: string) => {
+    const { page } = await getBrowserTab(tabId, false)
     const buffer = await page.screenshot({ clip: { x, y, width, height }, type: 'png' })
     return `data:image/png;base64,${Buffer.from(buffer).toString('base64')}`
   })

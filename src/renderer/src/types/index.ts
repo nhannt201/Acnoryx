@@ -19,6 +19,7 @@ export interface FileAttachment {
   size: number
   dataUrl?: string
   content?: string
+  savedPath?: string
 }
 
 export interface ChatMessage {

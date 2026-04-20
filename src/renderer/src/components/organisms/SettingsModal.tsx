@@ -3,9 +3,8 @@ import { useTranslation } from 'react-i18next'
 import { Modal, Button, Select, Input, Toggle, Text } from '@/components/atoms'
 import { LanguageSelector } from '@/components/molecules'
 import { useAppStore } from '@/stores/appStore'
-import { fetchModels, getDefaultUrl, fetchModelCapabilities, fetchModelContextWindow } from '@/utils/api'
+import { fetchModels, getDefaultUrl, fetchModelCapabilities } from '@/utils/api'
 import type { ModelInfo, WorkspacePermissions, ToolConfig } from '@/types'
-import { DEFAULT_WORKSPACE_PERMISSIONS } from '@/types'
 import styles from './SettingsModal.module.css'
 
 export function SettingsModal() {
@@ -22,6 +21,7 @@ export function SettingsModal() {
   const resetToolConfigs = useAppStore((s) => s.resetToolConfigs)
   const customRootDir = useAppStore((s) => s.customRootDir)
   const setCustomRootDir = useAppStore((s) => s.setCustomRootDir)
+  const resetAppState = useAppStore((s) => s.resetAppState)
 
   const [rootDir, setRootDir] = useState<string | null>(null)
 
@@ -32,13 +32,7 @@ export function SettingsModal() {
   const [supportsTools, setSupportsTools] = useState(providerConfig.supportsTools ?? false)
   const [supportsImages, setSupportsImages] = useState(providerConfig.supportsImages ?? false)
   const [checkingCaps, setCheckingCaps] = useState(false)
-  const [contextWindowRaw, setContextWindowRaw] = useState<string>(
-    providerConfig.contextWindow != null ? providerConfig.contextWindow.toString() : ''
-  )
-  const [contextWindow, setContextWindow] = useState<number | null>(providerConfig.contextWindow ?? null)
   const [detectedContextWindow, setDetectedContextWindow] = useState<number | null>(providerConfig.detectedContextWindow ?? null)
-  const [contextWindowError, setContextWindowError] = useState<string | null>(null)
-  const [detectingCtx, setDetectingCtx] = useState(false)
 
   // Migration state
   const [migration, setMigration] = useState<{ active: boolean; done: number; total: number; error?: string } | null>(null)
@@ -47,6 +41,23 @@ export function SettingsModal() {
   // Debounce ref for url changes
   const urlDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
+  const refreshCapabilities = async (
+    url = baseUrl,
+    prov = provider,
+    modelName = model
+  ) => {
+    if (!modelName) return
+    setCheckingCaps(true)
+    try {
+      const caps = await fetchModelCapabilities(url, prov, modelName)
+      setSupportsTools(caps.supportsTools)
+      setSupportsImages(caps.supportsImages)
+      setDetectedContextWindow(caps.contextLength)
+    } finally {
+      setCheckingCaps(false)
+    }
+  }
+
   useEffect(() => {
     if (settingsOpen) {
       setBaseUrl(providerConfig.baseUrl)
@@ -54,12 +65,12 @@ export function SettingsModal() {
       setProvider(providerConfig.provider)
       setSupportsTools(providerConfig.supportsTools ?? false)
       setSupportsImages(providerConfig.supportsImages ?? false)
-      setContextWindowRaw(providerConfig.contextWindow != null ? providerConfig.contextWindow.toString() : '')
-      setContextWindow(providerConfig.contextWindow ?? null)
       setDetectedContextWindow(providerConfig.detectedContextWindow ?? null)
-      setContextWindowError(null)
       setMigration(null)
       loadModels(providerConfig.baseUrl, providerConfig.provider)
+      if (providerConfig.model) {
+        void refreshCapabilities(providerConfig.baseUrl, providerConfig.provider, providerConfig.model)
+      }
       if (customRootDir) {
         setRootDir(customRootDir)
       } else {
@@ -126,60 +137,33 @@ export function SettingsModal() {
 
   const handleModelChange = async (modelName: string) => {
     setModel(modelName)
-    setCheckingCaps(true)
-    setDetectingCtx(true)
-    const caps = await fetchModelCapabilities(baseUrl, provider, modelName)
-    setSupportsTools(caps.supportsTools)
-    setSupportsImages(caps.supportsImages)
-    setCheckingCaps(false)
-    setDetectingCtx(false)
-    setDetectedContextWindow(caps.contextLength)
-    if (caps.contextLength) {
-      setContextWindow(caps.contextLength)
-      setContextWindowRaw(caps.contextLength.toString())
-      setContextWindowError(null)
-    }
-  }
-
-  const handleDetectContextWindow = async () => {
-    if (!model) return
-    setDetectingCtx(true)
-    const detected = await fetchModelContextWindow(baseUrl, provider, model)
-    setDetectingCtx(false)
-    if (detected) {
-      setDetectedContextWindow(detected)
-      setContextWindow(detected)
-      setContextWindowRaw(detected.toString())
-      setContextWindowError(null)
-    }
-  }
-
-  const handleContextWindowChange = (raw: string) => {
-    setContextWindowRaw(raw)
-    if (raw.trim() === '') {
-      // Empty = use model's own max context, don't send num_ctx
-      setContextWindow(null)
-      setContextWindowError(null)
-      return
-    }
-    const v = parseInt(raw, 10)
-    if (isNaN(v) || v < 1) return
-    setContextWindow(v)
-    if (detectedContextWindow && v > detectedContextWindow) {
-      setContextWindowError(t('settings.contextWindowOverLimit', { max: detectedContextWindow.toLocaleString() }))
-    } else {
-      setContextWindowError(null)
-    }
+    await refreshCapabilities(baseUrl, provider, modelName)
   }
 
   const handleSave = () => {
     setProviderConfig({
       provider, baseUrl, model,
       supportsTools, supportsImages,
-      contextWindow: contextWindow ?? undefined,
+      contextWindow: undefined,
       detectedContextWindow: detectedContextWindow ?? undefined
     })
     setSettingsOpen(false)
+  }
+
+  const handleResetAll = async () => {
+    const confirmed = window.confirm(
+      t('settings.resetAllConfirm', { defaultValue: 'Xóa toàn bộ dữ liệu Acnoryx và quay về màn khởi tạo?' })
+    )
+    if (!confirmed) return
+
+    try {
+      await window.api.resetAppData?.(customRootDir)
+    } catch {
+      // ignore disk cleanup failure and still reset local state
+    }
+
+    resetAppState()
+    setRootDir(null)
   }
 
   const handlePermissionToggle = (key: keyof WorkspacePermissions) => {
@@ -248,57 +232,9 @@ export function SettingsModal() {
                   <span className={`${styles.badge} ${supportsImages ? styles.badgeOk : styles.badgeOff}`}>
                     {supportsImages ? '✓' : '✗'} {t('settings.capImages', { defaultValue: 'Vision' })}
                   </span>
-                  {detectedContextWindow && (
-                    <span className={`${styles.badge} ${styles.badgeInfo}`}>
-                      {(detectedContextWindow / 1000).toFixed(0)}K ctx
-                    </span>
-                  )}
                 </>
               ) : null}
             </div>
-          </div>
-
-          {/* Context window */}
-          <div className={styles.field}>
-            <div className={styles.contextWindowRow}>
-              <Input
-                label={t('settings.contextWindow')}
-                type="number"
-                value={contextWindowRaw}
-                placeholder={detectedContextWindow ? detectedContextWindow.toLocaleString() : t('settings.contextWindowAuto', { defaultValue: 'Auto (model max)' })}
-                onChange={(e) => handleContextWindowChange(e.target.value)}
-              />
-              <button
-                className={styles.detectBtn}
-                onClick={handleDetectContextWindow}
-                disabled={!model || detectingCtx}
-                title={t('settings.autoDetect')}
-              >
-                {detectingCtx ? '⏳' : '⟳'}
-              </button>
-            </div>
-            {detectedContextWindow && (
-              <Text size="xs" color="tertiary">
-                {t('settings.contextWindowDetected', { n: detectedContextWindow.toLocaleString() })}
-              </Text>
-            )}
-            {contextWindow == null && (
-              <Text size="xs" color="tertiary">
-                {t('settings.contextWindowAutoHint', { defaultValue: 'Empty = use model\'s maximum context (no num_ctx sent)' })}
-              </Text>
-            )}
-            {contextWindowError && (
-              <Text size="xs" color="error">{contextWindowError}</Text>
-            )}
-            {detectedContextWindow && contextWindow !== detectedContextWindow && (
-              <Button variant="ghost" size="sm" onClick={() => {
-                setContextWindow(detectedContextWindow)
-                setContextWindowRaw(detectedContextWindow.toString())
-                setContextWindowError(null)
-              }}>
-                {t('settings.resetContextWindow')}
-              </Button>
-            )}
           </div>
         </section>
 
@@ -306,14 +242,24 @@ export function SettingsModal() {
           <h3 className={styles.sectionTitle}>{t('settings.rootDir')}</h3>
           <div className={styles.field}>
             <Text size="xs" color="tertiary">{t('settings.rootDirDesc')}</Text>
-            {rootDir && (
-              <Text size="xs" color="tertiary" mono style={{ marginTop: 4, wordBreak: 'break-all' }}>{rootDir}</Text>
-            )}
-            <Text size="xs" color="tertiary" style={{ marginTop: 4 }}>
-              {t('settings.rootDirWorkspaces')} <code>workspaces/&lt;chat-id&gt;/history/</code>
-            </Text>
-            <div style={{ marginTop: 8 }}>
-              <Button variant="ghost" onClick={handleChangeRootDir} disabled={migration?.active}>
+            <div className={styles.infoCard}>
+              {rootDir && (
+                <div className={styles.infoRow}>
+                  <span className={styles.infoLabel}>{t('settings.rootDirCurrent')}</span>
+                  <span className={styles.infoValuePath}>{rootDir}</span>
+                </div>
+              )}
+              <div className={styles.infoRow}>
+                <span className={styles.infoLabel}>{t('settings.rootDirWorkspacePath')}</span>
+                <span className={styles.infoValueMono}>workspaces/&lt;chat-id&gt;/</span>
+              </div>
+              <div className={styles.infoRow}>
+                <span className={styles.infoLabel}>{t('settings.rootDirHistoryPath')}</span>
+                <span className={styles.infoValueMono}>history/&lt;chat-id&gt;.json</span>
+              </div>
+            </div>
+            <div className={styles.sectionActionRow}>
+              <Button variant="outline" size="sm" onClick={handleChangeRootDir} disabled={migration?.active} title={t('settings.changeRootDirHint')}>
                 {t('settings.changeRootDir', { defaultValue: 'Đổi thư mục gốc' })}
               </Button>
             </div>
@@ -429,6 +375,16 @@ export function SettingsModal() {
             Acnoryx - Local Agent Tool<br />
             {t('settings.version')}: 1.0.0
           </p>
+        </section>
+
+        <section className={styles.section}>
+          <h3 className={styles.sectionTitle}>{t('settings.resetAll')}</h3>
+          <Text size="xs" color="tertiary">{t('settings.resetAllDesc')}</Text>
+          <div className={styles.sectionActionRow}>
+            <Button variant="danger" size="sm" onClick={handleResetAll}>
+              {t('settings.resetAllButton')}
+            </Button>
+          </div>
         </section>
       </div>
     </Modal>

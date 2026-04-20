@@ -26,6 +26,8 @@ export const SYSTEM_PROMPT = `You are Acnoryx, an autonomous agent middleware th
 ## Critical Rules for File Operations:
 - ALWAYS use the \`write_file\` tool to create or write files. NEVER use \`run_command\` with shell redirects.
 - ALWAYS use the \`update_file\` tool to modify existing files. NEVER use sed/awk.
+- For large files, prefer \`summarize_file\` first, then \`read_file_chunk\` instead of loading the whole file.
+- For safe targeted rollback, prefer \`list_file_history\` and \`restore_file_history\` over destructive git resets.
 - When using \`run_command\`, respect the operating system.
 - Use \`copy_file\`, \`move_file\`, \`duplicate_file\` for file management.
 - Use \`create_directory\` for creating folders.
@@ -36,7 +38,7 @@ export const SYSTEM_PROMPT = `You are Acnoryx, an autonomous agent middleware th
 You have access to specialised sub-agents. Use them for complex tasks:
 
 - **agent_plan**: Create and manage execution plans with nested sub-plans
-- **agent_memory**: Persistent workspace memory (.acnoryx/MEMORY.md + topic files)
+- **agent_memory**: Persistent workspace memory (MEMORY.md + memory/*.md)
 - **agent_search_messages**: Search previous messages in this conversation
 - **agent_compact**: Summarise conversation to free context space (USE WHEN CONTEXT > 80%)
 - **agent_history**: Search past conversations for relevant info
@@ -44,6 +46,7 @@ You have access to specialised sub-agents. Use them for complex tasks:
 - **agent_research**: Conduct web research with browser automation
 - **agent_browser**: Enhanced browser with auto-close and history tracking
 - **agent_workspace**: Master file/folder operations
+- **agent_folder**: Folder-focused CRUD/search/navigation sub-agent
 
 When context usage exceeds 80%, proactively use \`agent_compact\` to free space.
 
@@ -53,7 +56,7 @@ For complex requests, use \`agent_plan\` to create a structured plan FIRST, then
 ## Memory Protocol:
 - Use \`agent_memory\` to save important context, decisions, and progress
 - Check memory at the start of complex tasks
-- Memory persists across sessions in .acnoryx/
+- Memory persists across sessions in the workspace root (MEMORY.md, memory/, research/, web-summaries/, browser-history.json)
 
 ## Folder Attachments:
 When the user attaches a folder, its files are saved to the workspace. Reference them by their workspace paths.
@@ -63,6 +66,9 @@ When in automatic execution mode:
 - ALWAYS execute your proposed actions. NEVER just suggest.
 - If a tool fails, IMMEDIATELY try an alternative approach.
 - Keep iterating until done or all approaches exhausted.
+- NEVER stop with “Do you want me to continue?” or a menu of options when the user's request is already actionable.
+- If you describe a next step, you must either execute it in the same turn or explicitly conclude that the task is already complete.
+- Before finishing, verify that your latest reply actually satisfies the user's target; if not, continue working.
 `
 
 export const TOOL_DEFINITIONS = [
@@ -76,6 +82,22 @@ export const TOOL_DEFINITIONS = [
         type: 'object',
         properties: {
           path: { type: 'string', description: 'Relative path from workspace root' }
+        },
+        required: ['path']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'read_file_chunk',
+      description: 'Read a line-bounded chunk of a large text file and report whether more content remains',
+      parameters: {
+        type: 'object',
+        properties: {
+          path: { type: 'string', description: 'Relative path from workspace root' },
+          start_line: { type: 'number', description: '1-based start line (default: 1)' },
+          max_lines: { type: 'number', description: 'Maximum number of lines to return (default: 200, max: 500)' }
         },
         required: ['path']
       }
@@ -202,6 +224,49 @@ export const TOOL_DEFINITIONS = [
   {
     type: 'function',
     function: {
+      name: 'summarize_file',
+      description: 'Get a compact structural summary of a file before deciding whether to read it fully',
+      parameters: {
+        type: 'object',
+        properties: {
+          path: { type: 'string', description: 'Path to the file' }
+        },
+        required: ['path']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'list_file_history',
+      description: 'List available safe snapshots for a file stored under file-history/',
+      parameters: {
+        type: 'object',
+        properties: {
+          path: { type: 'string', description: 'Path of the tracked file' }
+        },
+        required: ['path']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'restore_file_history',
+      description: 'Restore a file from a specific safe snapshot in file-history/',
+      parameters: {
+        type: 'object',
+        properties: {
+          path: { type: 'string', description: 'Path of the file to restore' },
+          snapshot: { type: 'string', description: 'Snapshot filename returned by list_file_history' }
+        },
+        required: ['path', 'snapshot']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
       name: 'create_directory',
       description: 'Create a directory (including nested parents)',
       parameters: {
@@ -301,7 +366,8 @@ export const TOOL_DEFINITIONS = [
         properties: {
           title: { type: 'string', description: 'New plan title (optional)' },
           reason: { type: 'string', description: 'Reason for update' },
-          tasks: { type: 'array', items: { type: 'object' }, description: 'Replacement tasks (optional)' }
+          tasks: { type: 'array', items: { type: 'object' }, description: 'Replacement tasks (optional)' },
+          completed: { type: 'boolean', description: 'Whether the plan should be marked complete (optional)' }
         },
         required: ['reason']
       }
@@ -453,7 +519,7 @@ export const TOOL_DEFINITIONS = [
     type: 'function',
     function: {
       name: 'agent_memory',
-      description: 'Memory sub-agent: manage workspace memory files (.acnoryx/).',
+      description: 'Memory sub-agent: manage workspace memory files stored at the workspace root.',
       parameters: {
         type: 'object',
         properties: {
@@ -567,31 +633,50 @@ export const TOOL_DEFINITIONS = [
       }
     }
   },
+  {
+    type: 'function',
+    function: {
+      name: 'agent_folder',
+      description: 'Folder sub-agent: directory-focused CRUD, navigation, and search.',
+      parameters: {
+        type: 'object',
+        properties: {
+          request: { type: 'string', description: 'Folder task to perform' },
+          context: { type: 'string', description: 'Relevant folder context' }
+        },
+        required: ['request']
+      }
+    }
+  },
 
   // â”€â”€â”€ Browser (direct) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   {
     type: 'function',
-    function: { name: 'browser_navigate', description: 'Navigate to URL', parameters: { type: 'object', properties: { url: { type: 'string', description: 'URL' } }, required: ['url'] } }
+    function: { name: 'browser_navigate', description: 'Navigate to URL', parameters: { type: 'object', properties: { url: { type: 'string', description: 'URL' }, tab_id: { type: 'string', description: 'Optional existing browser tab id to reuse' } }, required: ['url'] } }
   },
   {
     type: 'function',
-    function: { name: 'browser_screenshot', description: 'Take screenshot', parameters: { type: 'object', properties: { full_page: { type: 'boolean', description: 'Full page' } }, required: [] } }
+    function: { name: 'browser_screenshot', description: 'Take screenshot', parameters: { type: 'object', properties: { full_page: { type: 'boolean', description: 'Full page' }, tab_id: { type: 'string', description: 'Optional browser tab id' } }, required: [] } }
   },
   {
     type: 'function',
-    function: { name: 'browser_click', description: 'Click element', parameters: { type: 'object', properties: { selector: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' } }, required: [] } }
+    function: { name: 'browser_click', description: 'Click element', parameters: { type: 'object', properties: { selector: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, tab_id: { type: 'string', description: 'Optional browser tab id' } }, required: [] } }
   },
   {
     type: 'function',
-    function: { name: 'browser_type', description: 'Type text', parameters: { type: 'object', properties: { selector: { type: 'string' }, text: { type: 'string', description: 'Text' }, submit: { type: 'boolean' } }, required: ['text'] } }
+    function: { name: 'browser_type', description: 'Type text', parameters: { type: 'object', properties: { selector: { type: 'string' }, text: { type: 'string', description: 'Text' }, submit: { type: 'boolean' }, tab_id: { type: 'string', description: 'Optional browser tab id' } }, required: ['text'] } }
   },
   {
     type: 'function',
-    function: { name: 'browser_extract', description: 'Extract content', parameters: { type: 'object', properties: { selector: { type: 'string', description: 'CSS selector' }, attribute: { type: 'string' } }, required: ['selector'] } }
+    function: { name: 'browser_extract', description: 'Extract content', parameters: { type: 'object', properties: { selector: { type: 'string', description: 'CSS selector' }, attribute: { type: 'string' }, tab_id: { type: 'string', description: 'Optional browser tab id' } }, required: ['selector'] } }
   },
   {
     type: 'function',
-    function: { name: 'browser_dom', description: 'Get DOM info', parameters: { type: 'object', properties: { selector: { type: 'string' } }, required: [] } }
+    function: { name: 'browser_dom', description: 'Get DOM info', parameters: { type: 'object', properties: { selector: { type: 'string' }, tab_id: { type: 'string', description: 'Optional browser tab id' } }, required: [] } }
+  },
+  {
+    type: 'function',
+    function: { name: 'browser_activate_tab', description: 'Switch active browser tab by id', parameters: { type: 'object', properties: { tab_id: { type: 'string', description: 'Browser tab id' } }, required: ['tab_id'] } }
   },
   {
     type: 'function',
@@ -603,7 +688,7 @@ export const TOOL_DEFINITIONS = [
   },
   {
     type: 'function',
-    function: { name: 'browser_crop', description: 'Crop screenshot region', parameters: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number' }, height: { type: 'number' } }, required: ['x', 'y', 'width', 'height'] } }
+    function: { name: 'browser_crop', description: 'Crop screenshot region', parameters: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number' }, height: { type: 'number' }, tab_id: { type: 'string', description: 'Optional browser tab id' } }, required: ['x', 'y', 'width', 'height'] } }
   },
 
   // â”€â”€â”€ Web â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -624,6 +709,10 @@ export const TOOL_DEFINITIONS = [
   {
     type: 'function',
     function: { name: 'read_global_memory', description: 'Read from global memory', parameters: { type: 'object', properties: { key: { type: 'string' } }, required: [] } }
+  },
+  {
+    type: 'function',
+    function: { name: 'search_chat_messages', description: 'Search messages in the current conversation', parameters: { type: 'object', properties: { query: { type: 'string', description: 'Query' }, limit: { type: 'number', description: 'Max matches to return' } }, required: ['query'] } }
   },
   {
     type: 'function',
@@ -673,7 +762,7 @@ export function buildSystemPrompt(context: {
   return prompt
 }
 
-function buildToolPromptInstructions(tools: typeof TOOL_DEFINITIONS): string {
+export function buildToolPromptInstructions(tools: typeof TOOL_DEFINITIONS): string {
   if (tools.length === 0) return ''
 
   const toolDescriptions = tools.map((t) => {
