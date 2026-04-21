@@ -87,6 +87,8 @@
 .sectionActionRow {
   display: flex;
   justify-content: flex-start;
+  gap: var(--space-2);
+  flex-wrap: wrap;
 }
 
 .toolSupportBadge {

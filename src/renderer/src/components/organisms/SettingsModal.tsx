@@ -33,6 +33,7 @@ export function SettingsModal() {
   const [supportsImages, setSupportsImages] = useState(providerConfig.supportsImages ?? false)
   const [checkingCaps, setCheckingCaps] = useState(false)
   const [detectedContextWindow, setDetectedContextWindow] = useState<number | null>(providerConfig.detectedContextWindow ?? null)
+  const [contextWindowInput, setContextWindowInput] = useState(providerConfig.contextWindow ? String(providerConfig.contextWindow) : '')
 
   // Migration state
   const [migration, setMigration] = useState<{ active: boolean; done: number; total: number; error?: string } | null>(null)
@@ -66,6 +67,7 @@ export function SettingsModal() {
       setSupportsTools(providerConfig.supportsTools ?? false)
       setSupportsImages(providerConfig.supportsImages ?? false)
       setDetectedContextWindow(providerConfig.detectedContextWindow ?? null)
+      setContextWindowInput(providerConfig.contextWindow ? String(providerConfig.contextWindow) : '')
       setMigration(null)
       loadModels(providerConfig.baseUrl, providerConfig.provider)
       if (providerConfig.model) {
@@ -141,14 +143,21 @@ export function SettingsModal() {
   }
 
   const handleSave = () => {
+    const parsedContextWindow = contextWindowInput.trim() ? Number(contextWindowInput.trim()) : null
     setProviderConfig({
       provider, baseUrl, model,
       supportsTools, supportsImages,
-      contextWindow: undefined,
+      contextWindow: parsedContextWindow && Number.isFinite(parsedContextWindow) && parsedContextWindow > 0
+        ? Math.round(parsedContextWindow)
+        : undefined,
       detectedContextWindow: detectedContextWindow ?? undefined
     })
     setSettingsOpen(false)
   }
+
+  const activeContextWindow = contextWindowInput.trim()
+    ? Number(contextWindowInput.trim()) || null
+    : detectedContextWindow
 
   const handleResetAll = async () => {
     const confirmed = window.confirm(
@@ -234,6 +243,48 @@ export function SettingsModal() {
                   </span>
                 </>
               ) : null}
+            </div>
+            <div className={styles.infoCard}>
+              <div className={styles.infoRow}>
+                <span className={styles.infoLabel}>{t('settings.contextWindowSource')}</span>
+                <span className={styles.infoValue}>
+                  {contextWindowInput.trim()
+                    ? t('settings.contextWindowSourceManual', { defaultValue: 'Manual override' })
+                    : t('settings.contextWindowSourceApi')}
+                </span>
+              </div>
+              <div className={styles.infoRow}>
+                <span className={styles.infoLabel}>{t('settings.contextWindowActive')}</span>
+                <span className={styles.infoValueMono}>
+                  {activeContextWindow
+                    ? t('settings.contextWindowDetected', { n: activeContextWindow.toLocaleString() })
+                    : t('settings.contextWindowUnavailable')}
+                </span>
+              </div>
+              <div className={styles.infoRow}>
+                <span className={styles.infoLabel}>{t('settings.contextWindowSourceApi')}</span>
+                <span className={styles.infoValueMono}>
+                  {detectedContextWindow
+                    ? t('settings.contextWindowDetected', { n: detectedContextWindow.toLocaleString() })
+                    : t('settings.contextWindowUnavailable')}
+                </span>
+              </div>
+            </div>
+            <Input
+              label={t('settings.contextWindowOverride', { defaultValue: 'Manual override' })}
+              value={contextWindowInput}
+              inputMode="numeric"
+              placeholder={detectedContextWindow ? String(detectedContextWindow) : '65536'}
+              onChange={(e) => setContextWindowInput(e.target.value.replace(/[^\d]/g, ''))}
+            />
+            <Text size="xs" color="tertiary">{t('settings.contextWindowOverrideHint', { defaultValue: 'Leave empty to follow the latest value returned by the model API.' })}</Text>
+            <div className={styles.sectionActionRow}>
+              <Button variant="outline" size="sm" onClick={() => void refreshCapabilities()} disabled={checkingCaps || !model} title={t('settings.refreshContextWindowHint')}>
+                {t('settings.refreshContextWindow')}
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => setContextWindowInput('')}>
+                {t('settings.resetContextWindow')}
+              </Button>
             </div>
           </div>
         </section>

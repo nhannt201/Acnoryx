@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback } from 'react'
+import { useState, useRef, useCallback, type ReactNode } from 'react'
 import { Send, Square, Paperclip, X, FileText, Image as ImageIcon, FolderOpen, FolderSearch, ShieldCheck, ShieldAlert, ArrowUp, CirclePause, ListPlus } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { IconButton } from '@/components/atoms'
@@ -34,9 +34,10 @@ interface ChatInputProps {
   onStop: () => void
   isStreaming: boolean
   disabled?: boolean
+  statusSlot?: ReactNode
 }
 
-export function ChatInput({ onSend, onStop, isStreaming, disabled }: ChatInputProps) {
+export function ChatInput({ onSend, onStop, isStreaming, disabled, statusSlot }: ChatInputProps) {
   const { t } = useTranslation()
   const [value, setValue] = useState('')
   const [attachments, setAttachments] = useState<FileAttachment[]>([])
@@ -305,6 +306,7 @@ export function ChatInput({ onSend, onStop, isStreaming, disabled }: ChatInputPr
             {executionMode === 'auto' ? <ShieldAlert size={13} /> : <ShieldCheck size={13} />}
             <span>{executionMode === 'auto' ? t('chat.modeAutoShort') : t('chat.modeAskShort')}</span>
           </button>
+          {statusSlot ? <div className={styles.statusSlot}>{statusSlot}</div> : null}
           <span className={styles.hint}>{t('chat.sendHint')}</span>
         </div>
       </div>

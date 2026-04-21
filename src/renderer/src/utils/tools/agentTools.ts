@@ -1,16 +1,17 @@
 /**
  * Sub-agent tool executors — agent_plan, agent_memory, agent_search_messages,
- * agent_compact, agent_history, agent_summary_web, agent_research, agent_browser, agent_workspace, agent_folder
+ * agent_compact, agent_history, agent_summary, agent_browser, agent_exec, agent_file, agent_workspace, agent_folder
  *
  * These run the sub-agent inline and return real results.
  * Progress is tracked via the Zustand store (agentSteps).
  */
 import type { ToolCall, ToolResult, SubAgentType, SubAgentToolStep } from '@/types'
-import { runSubAgent, SUB_AGENT_DEFS } from '@/utils/subAgents'
+import { runSubAgent, SUB_AGENT_DEFS, resolveSubAgentType } from '@/utils/sub-agent'
 import { useAppStore } from '@/stores/appStore'
 
 async function buildBrowserContext(agentType: SubAgentType): Promise<{ activeTabUrl?: string; text?: string }> {
-  if (!['research', 'browser', 'summary_web'].includes(agentType)) return {}
+  const resolvedType = resolveSubAgentType(agentType)
+  if (!['browser', 'summary'].includes(resolvedType)) return {}
 
   const store = useAppStore.getState()
   const browserTabs = store.browserTabs
@@ -45,6 +46,7 @@ async function buildBrowserContext(agentType: SubAgentType): Promise<{ activeTab
 }
 
 function buildSubAgentUserMessage(call: ToolCall, agentType: SubAgentType, activeTabUrl?: string): string {
+  const resolvedType = resolveSubAgentType(agentType)
   const args = call.arguments || {}
   const primaryText = [
     args.request,
@@ -56,10 +58,11 @@ function buildSubAgentUserMessage(call: ToolCall, agentType: SubAgentType, activ
     args.focus,
     args.topic,
     args.action,
+    args.path,
     args.url
   ].find((value): value is string => typeof value === 'string' && value.trim().length > 0)
 
-  if (agentType === 'summary_web') {
+  if (resolvedType === 'summary') {
     const targetUrl = (args.url as string | undefined) || activeTabUrl
     const focus = args.focus as string | undefined
     const providedContent = args.content as string | undefined
@@ -72,22 +75,30 @@ function buildSubAgentUserMessage(call: ToolCall, agentType: SubAgentType, activ
     ].filter(Boolean).join('\n') || JSON.stringify(args)
   }
 
-  if (agentType === 'research') {
+  if (resolvedType === 'browser') {
     const targetUrl = (args.url as string | undefined) || activeTabUrl
-    const focus = (args.focus as string | undefined) || primaryText
+    const focus = (args.focus as string | undefined) || primaryText || (args.topic as string | undefined)
     return [
-      'Research this topic using the current browser context first.',
-      focus ? `Research focus: ${focus}` : null,
+      'Use browser, search, and saved browser knowledge to complete this task.',
+      focus ? `Focus: ${focus}` : null,
       targetUrl ? `Preferred starting URL: ${targetUrl}` : null,
       args.query && args.query !== focus ? `Extra query: ${args.query as string}` : null
     ].filter(Boolean).join('\n')
   }
 
-  if (agentType === 'browser') {
-    const targetUrl = (args.url as string | undefined) || activeTabUrl
+  if (resolvedType === 'exec') {
     return [
-      primaryText || 'Use the browser tools to complete the requested task.',
-      targetUrl ? `Start from URL: ${targetUrl}` : null
+      primaryText || 'Execute the requested workspace task.',
+      typeof args.context === 'string' ? `Context: ${args.context}` : null
+    ].filter(Boolean).join('\n')
+  }
+
+  if (resolvedType === 'file') {
+    return [
+      primaryText || 'Inspect the requested file or folder in small bounded windows.',
+      typeof args.path === 'string' ? `Target path: ${args.path}` : null,
+      typeof args.target === 'string' ? `Task target: ${args.target}` : null,
+      typeof args.context === 'string' ? `Context: ${args.context}` : null
     ].filter(Boolean).join('\n')
   }
 
@@ -125,6 +136,7 @@ async function executeAgentTool(
     label: `Sub-agent: ${def?.label || agentType}`,
     status: 'running',
     timestamp: Date.now(),
+    surface: 'chat',
     subAgentTask
   })
 
@@ -140,6 +152,7 @@ async function executeAgentTool(
   const context = contextParts.length > 0 ? contextParts.join('\n\n') : undefined
 
   try {
+    const enabledToolNames = store.toolConfigs.filter((tool) => tool.enabled).map((tool) => tool.name)
     const { result, toolSteps } = await runSubAgent(agentType, {
       baseUrl: providerConfig.baseUrl,
       provider: providerConfig.provider,
@@ -148,6 +161,7 @@ async function executeAgentTool(
       userMessage,
       context,
       language: document.documentElement.lang || 'en',
+      enabledTools: enabledToolNames,
       onToolStep: (step: SubAgentToolStep) => {
         if (step.toolName.startsWith('browser_') || step.toolName.startsWith('web_')) {
           store.setRightSidebarVisible(true)
@@ -173,9 +187,9 @@ async function executeAgentTool(
     store.updateAgentStep(stepId, {
       status: 'done',
       detail: result.slice(0, 120) || undefined,
-      ...(completedTask ? { subAgentTask: { ...completedTask, collapsed: true } } : {})
+      ...(completedTask ? { subAgentTask: { ...completedTask } } : {})
     })
-    store.updateSubAgentTask(stepId, { status: 'done', result, duration: (Date.now() - subAgentTask.timestamp) / 1000, collapsed: true })
+    store.updateSubAgentTask(stepId, { status: 'done', result, duration: (Date.now() - subAgentTask.timestamp) / 1000 })
 
     // Dispatch plan events if this was a plan agent (tools inside sub-agent fire their own events)
     return { toolCallId: call.id, name: call.name, result: result || '(sub-agent completed with no output)', success: true }
@@ -183,9 +197,9 @@ async function executeAgentTool(
     const failedTask = useAppStore.getState().subAgentTasks.find((t) => t.id === stepId)
     store.updateAgentStep(stepId, {
       status: 'error',
-      ...(failedTask ? { subAgentTask: { ...failedTask, collapsed: true } } : {})
+      ...(failedTask ? { subAgentTask: { ...failedTask } } : {})
     })
-    store.updateSubAgentTask(stepId, { status: 'error', collapsed: true })
+    store.updateSubAgentTask(stepId, { status: 'error' })
     return { toolCallId: call.id, name: call.name, result: `Sub-agent error: ${err instanceof Error ? err.message : String(err)}`, success: false }
   }
 }
@@ -196,19 +210,10 @@ export const AGENT_TOOLS: Record<string, (call: ToolCall, ws: string | null) => 
   agent_search_messages: async (c, ws) => executeAgentTool(c, 'search_message', ws),
   agent_compact: async (c, ws) => executeAgentTool(c, 'compact', ws),
   agent_history: async (c, ws) => executeAgentTool(c, 'history', ws),
-  agent_summary_web: async (c, ws) => executeAgentTool(c, 'summary_web', ws),
-  agent_research: async (c, ws) => executeAgentTool(c, 'research', ws),
+  agent_summary: async (c, ws) => executeAgentTool(c, 'summary', ws),
   agent_browser: async (c, ws) => executeAgentTool(c, 'browser', ws),
+  agent_exec: async (c, ws) => executeAgentTool(c, 'exec', ws),
+  agent_file: async (c, ws) => executeAgentTool(c, 'file', ws),
   agent_workspace: async (c, ws) => executeAgentTool(c, 'workspace', ws),
-  agent_folder: async (c, ws) => executeAgentTool(c, 'folder', ws),
-  // Legacy
-  spawn_subagent: async (c, ws) => {
-    const taskDesc = (c.arguments.task_description as string) || ''
-    const context = (c.arguments.context as string) || ''
-    return executeAgentTool(
-      { ...c, arguments: { query: taskDesc, context } },
-      'workspace',
-      ws
-    )
-  }
+  agent_folder: async (c, ws) => executeAgentTool(c, 'folder', ws)
 }

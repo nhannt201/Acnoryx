@@ -1,8 +1,191 @@
 import type { ModelInfo } from '@/types'
 
+type ModelCapabilities = {
+  supportsTools: boolean
+  supportsImages: boolean
+  contextLength: number | null
+}
+
+type StreamedToolCall = {
+  id?: string
+  name: string
+  argumentsText: string
+}
+
 const DEFAULT_URLS = {
   ollama: 'http://localhost:11434',
   lmstudio: 'http://localhost:1234'
+}
+
+const CONTEXT_LENGTH_KEYS = [
+  'context_length',
+  'contextLength',
+  'max_context_length',
+  'maxContextLength',
+  'context_window',
+  'contextWindow',
+  'max_sequence_length',
+  'maxSequenceLength',
+  'max_seq_len',
+  'maxSeqLen',
+  'n_ctx',
+  'num_ctx',
+  'max_input_tokens',
+  'maxInputTokens'
+]
+
+function toPositiveInteger(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) return Math.round(value)
+  if (typeof value === 'string') {
+    const match = value.trim().match(/\d+/)
+    if (!match) return null
+    const parsed = Number(match[0])
+    return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed) : null
+  }
+  return null
+}
+
+function extractContextLength(value: unknown, depth = 0): number | null {
+  if (!value || depth > 6) return null
+
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      const nested = extractContextLength(entry, depth + 1)
+      if (nested) return nested
+    }
+    return null
+  }
+
+  if (typeof value !== 'object') return null
+  const record = value as Record<string, unknown>
+
+  for (const key of CONTEXT_LENGTH_KEYS) {
+    const parsed = toPositiveInteger(record[key])
+    if (parsed) return parsed
+  }
+
+  for (const [key, entry] of Object.entries(record)) {
+    if (/(?:context|ctx)/i.test(key)) {
+      const parsed = toPositiveInteger(entry)
+      if (parsed) return parsed
+    }
+  }
+
+  for (const entry of Object.values(record)) {
+    const nested = extractContextLength(entry, depth + 1)
+    if (nested) return nested
+  }
+
+  return null
+}
+
+function arrayContains(value: unknown, target: string): boolean {
+  return Array.isArray(value) && value.some((entry) => typeof entry === 'string' && entry.toLowerCase() === target)
+}
+
+function extractSupportsImages(value: unknown, depth = 0): boolean {
+  if (!value || depth > 6) return false
+  if (Array.isArray(value)) {
+    return value.some((entry) => extractSupportsImages(entry, depth + 1))
+  }
+  if (typeof value !== 'object') return false
+
+  const record = value as Record<string, unknown>
+  if (arrayContains(record.modalities, 'image') || arrayContains(record.capabilities, 'vision')) {
+    return true
+  }
+  return Object.values(record).some((entry) => extractSupportsImages(entry, depth + 1))
+}
+
+function extractSupportsTools(value: unknown, depth = 0): boolean | null {
+  if (!value || depth > 6) return null
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      const nested = extractSupportsTools(entry, depth + 1)
+      if (nested !== null) return nested
+    }
+    return null
+  }
+  if (typeof value !== 'object') return null
+
+  const record = value as Record<string, unknown>
+  if (typeof record.supports_tools === 'boolean') return record.supports_tools
+  if (typeof record.supportsTools === 'boolean') return record.supportsTools
+  if (arrayContains(record.capabilities, 'tools')) return true
+
+  for (const entry of Object.values(record)) {
+    const nested = extractSupportsTools(entry, depth + 1)
+    if (nested !== null) return nested
+  }
+
+  return null
+}
+
+function normalizeModelIdentifier(value: string): string {
+  return value.trim().toLowerCase().replace(/\\/g, '/').split('/').pop() || value.trim().toLowerCase()
+}
+
+function selectMatchingModelEntry(payload: unknown, model: string): unknown {
+  if (!payload) return null
+  const normalizedTarget = normalizeModelIdentifier(model)
+
+  const entries = Array.isArray(payload)
+    ? payload
+    : Array.isArray((payload as { data?: unknown[] }).data)
+      ? (payload as { data?: unknown[] }).data || []
+      : Array.isArray((payload as { models?: unknown[] }).models)
+        ? (payload as { models?: unknown[] }).models || []
+        : []
+
+  if (entries.length === 0) return payload
+
+  return entries.find((entry) => {
+    if (!entry || typeof entry !== 'object') return false
+    const record = entry as Record<string, unknown>
+    const candidate = [record.id, record.name, record.model, record.slug]
+      .find((value): value is string => typeof value === 'string' && value.trim().length > 0)
+    return candidate ? normalizeModelIdentifier(candidate) === normalizedTarget : false
+  }) || entries[0]
+}
+
+async function fetchJson(url: string, signal: AbortSignal): Promise<unknown | null> {
+  try {
+    const response = await fetch(url, { signal })
+    if (!response.ok) return null
+    return await response.json()
+  } catch {
+    return null
+  }
+}
+
+function emitCompletedToolCalls(
+  pendingToolCalls: Map<number, StreamedToolCall>,
+  onToolCalls?: (calls: { name: string; arguments: Record<string, unknown> }[]) => void,
+  finalize = false
+): boolean {
+  if (!onToolCalls || pendingToolCalls.size === 0) return false
+
+  const calls = [...pendingToolCalls.entries()]
+    .sort(([left], [right]) => left - right)
+    .map(([, entry]) => {
+      if (!entry.name) return null
+      try {
+        const parsed = entry.argumentsText ? JSON.parse(entry.argumentsText) : {}
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
+        return { name: entry.name, arguments: parsed as Record<string, unknown> }
+      } catch {
+        return finalize ? null : '__incomplete__'
+      }
+    })
+
+  if (calls.includes('__incomplete__')) return false
+
+  const finalizedCalls = calls.filter((entry): entry is { name: string; arguments: Record<string, unknown> } => !!entry && entry !== '__incomplete__')
+  if (finalizedCalls.length === 0) return false
+
+  onToolCalls(finalizedCalls)
+  pendingToolCalls.clear()
+  return true
 }
 
 export function getDefaultUrl(provider: 'ollama' | 'lmstudio'): string {
@@ -59,7 +242,7 @@ export async function fetchModelCapabilities(
   baseUrl: string,
   provider: 'ollama' | 'lmstudio',
   model: string
-): Promise<{ supportsTools: boolean; supportsImages: boolean; contextLength: number | null }> {
+) : Promise<ModelCapabilities> {
   if (!model) return { supportsTools: false, supportsImages: false, contextLength: null }
   const url = baseUrl.replace(/\/+$/, '')
 
@@ -77,23 +260,9 @@ export async function fetchModelCapabilities(
       const supportsTools = capabilities.includes('tools')
       const supportsImages = capabilities.includes('vision') || capabilities.includes('insert')
 
-      // Detect context length
       const params: string = data.parameters || ''
       const numCtxMatch = params.match(/num_ctx\s+(\d+)/i)
-      let contextLength: number | null = null
-      if (numCtxMatch) {
-        contextLength = parseInt(numCtxMatch[1], 10)
-      } else {
-        const info = data.model_info || {}
-        const ctxLen =
-          info['general.context_length'] ??
-          info['llama.context_length'] ??
-          info['gemma.context_length'] ??
-          info['qwen2.context_length'] ??
-          info['phi3.context_length'] ??
-          null
-        if (ctxLen) contextLength = Number(ctxLen)
-      }
+      const contextLength = numCtxMatch ? Number(numCtxMatch[1]) : extractContextLength(data)
 
       return { supportsTools, supportsImages, contextLength }
     } catch {
@@ -101,18 +270,30 @@ export async function fetchModelCapabilities(
     }
   }
 
-  // LM Studio: check extended model endpoint
   try {
-    const res = await fetch(`${url}/v1/models/${encodeURIComponent(model)}`, {
-      signal: AbortSignal.timeout(4000)
-    })
-    if (res.ok) {
-      const data = await res.json()
-      return {
-        supportsTools: true, // LM Studio generally supports tool calling
-        supportsImages: !!(data.modalities?.includes('image') || data.capabilities?.includes('vision')),
-        contextLength: data.context_length ? Number(data.context_length) : null
-      }
+    const signal = AbortSignal.timeout(4000)
+    const candidates = await Promise.all([
+      fetchJson(`${url}/v1/models/${encodeURIComponent(model)}`, signal),
+      fetchJson(`${url}/v1/models`, signal),
+      fetchJson(`${url}/api/v0/models`, signal)
+    ])
+
+    let supportsTools: boolean | null = null
+    let supportsImages = false
+    let contextLength: number | null = null
+
+    for (const payload of candidates) {
+      if (!payload) continue
+      const matchedEntry = selectMatchingModelEntry(payload, model)
+      if (supportsTools === null) supportsTools = extractSupportsTools(matchedEntry ?? payload)
+      if (!supportsImages) supportsImages = extractSupportsImages(matchedEntry ?? payload)
+      if (!contextLength) contextLength = extractContextLength(matchedEntry ?? payload)
+    }
+
+    return {
+      supportsTools: supportsTools ?? true,
+      supportsImages,
+      contextLength
     }
   } catch { /* ignore */ }
   return { supportsTools: true, supportsImages: false, contextLength: null }
@@ -150,6 +331,8 @@ export async function sendChatMessage(
   signal?: AbortSignal,
   options?: { tools?: any[]; onToolCalls?: (calls: { name: string; arguments: Record<string, unknown> }[]) => void; contextWindow?: number }
 ): Promise<void> {
+  const pendingToolCalls = new Map<number, StreamedToolCall>()
+
   if (provider === 'ollama') {
     const body: Record<string, unknown> = { model, messages, stream: true }
     if (options?.contextWindow) {
@@ -240,24 +423,35 @@ export async function sendChatMessage(
         const trimmed = line.trim()
         if (!trimmed || !trimmed.startsWith('data: ')) continue
         const data = trimmed.slice(6)
-        if (data === '[DONE]') return
+        if (data === '[DONE]') {
+          emitCompletedToolCalls(pendingToolCalls, options?.onToolCalls, true)
+          return
+        }
         try {
           const json = JSON.parse(data)
           const delta = json.choices?.[0]?.delta
           if (delta?.content) onChunk(delta.content)
-          // Handle native tool calls from OpenAI-compatible API
-          if (delta?.tool_calls && options?.onToolCalls) {
-            const calls = delta.tool_calls.map((tc: any) => ({
-              name: tc.function?.name || '',
-              arguments: typeof tc.function?.arguments === 'string'
-                ? JSON.parse(tc.function.arguments)
-                : (tc.function?.arguments || {})
-            }))
-            options.onToolCalls(calls)
+          if (delta?.tool_calls) {
+            for (const toolCallDelta of delta.tool_calls as any[]) {
+              const index = typeof toolCallDelta.index === 'number' ? toolCallDelta.index : pendingToolCalls.size
+              const current = pendingToolCalls.get(index) || { id: toolCallDelta.id, name: '', argumentsText: '' }
+              if (toolCallDelta.id) current.id = toolCallDelta.id
+              if (toolCallDelta.function?.name) current.name = toolCallDelta.function.name
+              if (typeof toolCallDelta.function?.arguments === 'string') {
+                current.argumentsText += toolCallDelta.function.arguments
+              }
+              pendingToolCalls.set(index, current)
+            }
+          }
+
+          if (json.choices?.[0]?.finish_reason === 'tool_calls') {
+            emitCompletedToolCalls(pendingToolCalls, options?.onToolCalls, true)
           }
         } catch { /* skip */ }
       }
     }
+
+    emitCompletedToolCalls(pendingToolCalls, options?.onToolCalls, true)
   }
 }
 

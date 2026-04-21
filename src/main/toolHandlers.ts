@@ -54,7 +54,7 @@ async function ensureAcnoryxPaths(workspace: string): Promise<{ acnoryxDir: stri
   const memoryDir = join(workspace, 'memory')
 
   if (existsSync(legacyDir)) {
-    const migratableEntries = ['research', 'web-summaries', 'memory', 'attachments', 'file-history', 'browser-data', 'MEMORY.md', 'browser-history.json']
+    const migratableEntries = ['agents', 'research', 'web-summaries', 'memory', 'attachments', 'file-history', 'browser-data', 'MEMORY.md', 'browser-history.json']
     for (const entry of migratableEntries) {
       const sourcePath = join(legacyDir, entry)
       const targetPath = join(workspace, entry)
@@ -74,6 +74,7 @@ async function ensureAcnoryxPaths(workspace: string): Promise<{ acnoryxDir: stri
   }
 
   await mkdir(memoryDir, { recursive: true })
+  await mkdir(join(workspace, 'agents'), { recursive: true })
   await mkdir(join(workspace, 'research'), { recursive: true })
   await mkdir(join(workspace, 'web-summaries'), { recursive: true })
   await mkdir(join(workspace, 'attachments'), { recursive: true })
@@ -87,6 +88,10 @@ async function ensureAcnoryxPaths(workspace: string): Promise<{ acnoryxDir: stri
   const browserHistoryFile = join(acnoryxDir, 'browser-history.json')
   if (!existsSync(browserHistoryFile)) {
     await writeFile(browserHistoryFile, '[]', 'utf-8')
+  }
+  const analyticPlanFile = join(acnoryxDir, 'agents', 'analytic-plan.md')
+  if (!existsSync(analyticPlanFile)) {
+    await writeFile(analyticPlanFile, '# Analytic Plan\n\n- Target:\n- Completion criteria:\n- Notes:\n', 'utf-8')
   }
 
   return {
@@ -106,6 +111,241 @@ function summarizeTextChunk(text: string): string {
   const nonEmpty = lines.filter((line) => line.trim().length > 0)
   const previewLines = nonEmpty.slice(0, 5).map((line) => line.trim().slice(0, 160))
   return previewLines.join('\n')
+}
+
+const BINARY_FILE_EXTENSIONS = new Set([
+  '.7z', '.avi', '.bmp', '.dll', '.doc', '.docx', '.exe', '.gif', '.gz', '.ico', '.jpeg', '.jpg', '.lock', '.mov',
+  '.mp3', '.mp4', '.pdf', '.png', '.so', '.tar', '.vsix', '.wav', '.webm', '.woff', '.woff2', '.xls', '.xlsx', '.zip'
+])
+
+const TEXT_FILE_EXTENSIONS = new Set([
+  '.c', '.cc', '.cfg', '.conf', '.cpp', '.cs', '.css', '.csv', '.cjs', '.env', '.go', '.graphql', '.gql', '.h', '.hpp',
+  '.html', '.ini', '.java', '.js', '.json', '.jsx', '.less', '.log', '.lua', '.map', '.md', '.mjs', '.php', '.ps1',
+  '.py', '.rb', '.rs', '.scss', '.sh', '.sql', '.svelte', '.svg', '.toml', '.ts', '.tsx', '.txt', '.vue', '.xml', '.yaml', '.yml'
+])
+
+function normalizeWorkspaceRelativePath(workspace: string | null, fullPath: string): string {
+  return relative(workspace || '', fullPath).replace(/\\/g, '/')
+}
+
+function buildTitleFromFilename(relativePath: string): string {
+  const fileName = basename(relativePath, extname(relativePath))
+  const normalized = fileName.replace(/[-_]+/g, ' ').trim()
+  return normalized ? normalized.charAt(0).toUpperCase() + normalized.slice(1) : 'Workspace Note'
+}
+
+function defaultWorkspaceTextFileContent(relativePath: string): string | null {
+  const normalized = relativePath.replace(/\\/g, '/')
+
+  if (normalized === 'MEMORY.md') {
+    return '# MEMORY\n\nPersistent workspace memory index.\n\n## Entries\n'
+  }
+
+  if (normalized === 'browser-history.json') {
+    return '[]'
+  }
+
+  if (normalized === 'agents/analytic-plan.md') {
+    return '# Analytic Plan\n\n- Target:\n- Completion criteria:\n- Notes:\n'
+  }
+
+  if (normalized.startsWith('agents/') && normalized.endsWith('.md')) {
+    return `# ${buildTitleFromFilename(normalized)}\n\n`
+  }
+
+  if (normalized.startsWith('memory/') && normalized.endsWith('.md')) {
+    return `# ${buildTitleFromFilename(normalized)}\n\n`
+  }
+
+  if (normalized.startsWith('research/') && normalized.endsWith('.md')) {
+    return `# ${buildTitleFromFilename(normalized)}\n\n`
+  }
+
+  if (normalized.startsWith('web-summaries/') && normalized.endsWith('.md')) {
+    return `# ${buildTitleFromFilename(normalized)}\n\n`
+  }
+
+  return null
+}
+
+function isBinaryLikePath(filePath: string): boolean {
+  return BINARY_FILE_EXTENSIONS.has(extname(filePath).toLowerCase())
+}
+
+function isProbablyTextPath(filePath: string): boolean {
+  const extension = extname(filePath).toLowerCase()
+  return !isBinaryLikePath(filePath) && (!extension || TEXT_FILE_EXTENSIONS.has(extension))
+}
+
+async function ensureManagedWorkspaceTextFile(workspace: string | null, path: string): Promise<string> {
+  const fullPath = safePath(workspace, path)
+  if (!workspace || existsSync(fullPath)) return fullPath
+
+  const relativePath = normalizeWorkspaceRelativePath(workspace, fullPath)
+  const defaultContent = defaultWorkspaceTextFileContent(relativePath)
+  if (defaultContent === null) return fullPath
+
+  await mkdir(dirname(fullPath), { recursive: true })
+  await writeFile(fullPath, defaultContent, 'utf-8')
+  return fullPath
+}
+
+function buildNumberedText(lines: string[], startLine: number): string {
+  return lines.map((line, index) => `${startLine + index}| ${line}`).join('\n')
+}
+
+function tokenizeScanTarget(target: string): string[] {
+  const stopWords = new Set(['about', 'after', 'before', 'from', 'have', 'line', 'lines', 'path', 'that', 'their', 'there', 'these', 'this', 'with'])
+  return [...new Set(
+    target
+      .toLowerCase()
+      .split(/[^a-z0-9_./-]+/)
+      .map((part) => part.trim())
+      .filter((part) => part.length >= 3 && !stopWords.has(part))
+  )].slice(0, 12)
+}
+
+async function buildPathMetadata(workspace: string | null, path: string): Promise<Record<string, unknown>> {
+  const fullPath = await ensureManagedWorkspaceTextFile(workspace, path)
+  if (!existsSync(fullPath)) {
+    throw new Error(`Path not found: ${path}`)
+  }
+
+  const stats = await stat(fullPath)
+  const relativePath = normalizeWorkspaceRelativePath(workspace, fullPath)
+  const payload: Record<string, unknown> = {
+    name: basename(fullPath),
+    path: relativePath,
+    absolutePath: fullPath,
+    size: stats.size,
+    isDirectory: stats.isDirectory(),
+    isFile: stats.isFile(),
+    ext: extname(fullPath),
+    modified: stats.mtime.toISOString(),
+    created: stats.birthtime.toISOString(),
+    md5: stats.isFile()
+      ? createHash('md5').update(await readFile(fullPath)).digest('hex')
+      : null
+  }
+
+  if (stats.isDirectory()) {
+    const entries = await readdir(fullPath, { withFileTypes: true })
+    payload.childCount = entries.length
+    payload.directoryCount = entries.filter((entry) => entry.isDirectory()).length
+    payload.fileCount = entries.filter((entry) => entry.isFile()).length
+    payload.recommendedNextAction = 'Use directory_report for a markdown tree, depth summary, and extension breakdown.'
+    return payload
+  }
+
+  if (stats.isFile() && isProbablyTextPath(fullPath)) {
+    const content = await readFile(fullPath, 'utf-8')
+    const lines = content.split(/\r?\n/)
+    payload.totalLines = lines.length
+    payload.characters = content.length
+    payload.nonEmptyLines = lines.filter((line) => line.trim().length > 0).length
+    payload.preview = buildNumberedText(lines.slice(0, 5), 1)
+    payload.recommendedReadMode = lines.length > 240 || stats.size > 24000
+      ? 'scan_file_windows + read_file_chunk'
+      : 'read_file'
+  }
+
+  return payload
+}
+
+async function buildDirectoryReportContent(
+  workspace: string | null,
+  path: string,
+  maxDepth = 4,
+  maxEntries = 200
+): Promise<string> {
+  const fullPath = safePath(workspace, path || '.')
+  const rootStats = await stat(fullPath)
+  if (!rootStats.isDirectory()) throw new Error('directory_report only supports directories')
+
+  const rootLabel = normalizeWorkspaceRelativePath(workspace, fullPath) || '.'
+  const treeLines = [`${rootLabel}/`]
+  const extensionCounts = new Map<string, number>()
+  const largestFiles: Array<{ path: string; size: number }> = []
+  let fileCount = 0
+  let directoryCount = 0
+  let deepestLevel = 0
+  let visitedEntries = 0
+  let truncated = false
+
+  async function walkDirectory(dir: string, depth: number, prefix: string): Promise<void> {
+    if (depth > maxDepth || visitedEntries >= maxEntries) {
+      if (visitedEntries >= maxEntries) truncated = true
+      return
+    }
+
+    const entries = (await readdir(dir, { withFileTypes: true }))
+      .filter((entry) => !['.git', 'node_modules', 'dist', 'out', '.next', '__pycache__'].includes(entry.name))
+      .sort((left, right) => {
+        if (left.isDirectory() !== right.isDirectory()) return left.isDirectory() ? -1 : 1
+        return left.name.localeCompare(right.name)
+      })
+
+    for (let index = 0; index < entries.length; index++) {
+      if (visitedEntries >= maxEntries) {
+        truncated = true
+        break
+      }
+
+      const entry = entries[index]
+      const childPath = join(dir, entry.name)
+      const branch = index === entries.length - 1 ? '└─ ' : '├─ '
+      const childPrefix = prefix + (index === entries.length - 1 ? '   ' : '│  ')
+      treeLines.push(`${prefix}${branch}${entry.name}${entry.isDirectory() ? '/' : ''}`)
+      visitedEntries++
+      deepestLevel = Math.max(deepestLevel, depth)
+
+      if (entry.isDirectory()) {
+        directoryCount++
+        if (depth < maxDepth) {
+          await walkDirectory(childPath, depth + 1, childPrefix)
+        }
+        continue
+      }
+
+      fileCount++
+      const childStats = await stat(childPath)
+      const relPath = normalizeWorkspaceRelativePath(workspace, childPath)
+      const extension = extname(entry.name).toLowerCase() || '(no ext)'
+      extensionCounts.set(extension, (extensionCounts.get(extension) || 0) + 1)
+      largestFiles.push({ path: relPath, size: childStats.size })
+      largestFiles.sort((left, right) => right.size - left.size)
+      if (largestFiles.length > 5) largestFiles.length = 5
+    }
+  }
+
+  await walkDirectory(fullPath, 1, '')
+
+  const extensionsSummary = [...extensionCounts.entries()]
+    .sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]))
+    .slice(0, 12)
+    .map(([extension, count]) => `- ${extension}: ${count}`)
+  const largestFilesSummary = largestFiles.map((entry) => `- ${entry.path} (${entry.size} bytes)`)
+
+  return [
+    '# Directory Report',
+    '',
+    `- Path: ${rootLabel}`,
+    `- Directories: ${directoryCount}`,
+    `- Files: ${fileCount}`,
+    `- Deepest level scanned: ${deepestLevel}`,
+    `- Entries scanned: ${visitedEntries}${truncated ? ' (truncated)' : ''}`,
+    '',
+    '## Extensions',
+    ...(extensionsSummary.length > 0 ? extensionsSummary : ['- (no files scanned)']),
+    '',
+    '## Largest Files',
+    ...(largestFilesSummary.length > 0 ? largestFilesSummary : ['- (none)']),
+    '',
+    '## Tree',
+    '```text',
+    ...treeLines,
+    '```'
+  ].join('\n')
 }
 
 async function saveFileSnapshot(workspace: string, path: string, content: string, reason?: string): Promise<string> {
@@ -150,10 +390,23 @@ export function registerToolHandlers(): void {
   // === FILE OPERATIONS ===
 
   ipcMain.handle('tools:readFile', async (_, workspace: string | null, path: string) => {
-    const fullPath = safePath(workspace, path)
+    const fullPath = await ensureManagedWorkspaceTextFile(workspace, path)
+    if (!existsSync(fullPath)) {
+      throw new Error(`File not found: ${path}`)
+    }
     const content = await readFile(fullPath, 'utf-8')
     if (content.length > 100000) {
-      return content.slice(0, 100000) + '\n\n... [truncated, file too large]'
+      const lines = content.split(/\r?\n/)
+      return [
+        `[truncated file preview] ${path}`,
+        `Characters: ${content.length}`,
+        `Lines: ${lines.length}`,
+        'Use inspect_path, scan_file_windows, or read_file_chunk for targeted reading.',
+        '',
+        content.slice(0, 100000),
+        '',
+        '... [truncated, file too large]'
+      ].join('\n')
     }
     return content
   })
@@ -283,21 +536,91 @@ export function registerToolHandlers(): void {
   })
 
   ipcMain.handle('tools:fileInfo', async (_, workspace: string | null, path: string) => {
-    const fullPath = safePath(workspace, path)
-    const s = await stat(fullPath)
-    const hash = s.isFile()
-      ? createHash('md5').update(await readFile(fullPath)).digest('hex')
-      : null
+    return JSON.stringify(await buildPathMetadata(workspace, path), null, 2)
+  })
+
+  ipcMain.handle('tools:inspectPath', async (_, workspace: string | null, path: string) => {
+    return JSON.stringify(await buildPathMetadata(workspace, path), null, 2)
+  })
+
+  ipcMain.handle('tools:directoryReport', async (
+    _,
+    workspace: string | null,
+    path: string,
+    maxDepth?: number,
+    maxEntries?: number
+  ) => {
+    const depth = Math.min(Math.max(1, Number(maxDepth || 4)), 8)
+    const entries = Math.min(Math.max(20, Number(maxEntries || 200)), 500)
+    return await buildDirectoryReportContent(workspace, path || '.', depth, entries)
+  })
+
+  ipcMain.handle('tools:scanFileWindows', async (
+    _,
+    workspace: string | null,
+    path: string,
+    target?: string,
+    startLine?: number,
+    windowSize?: number,
+    maxWindows?: number
+  ) => {
+    const fullPath = await ensureManagedWorkspaceTextFile(workspace, path)
+    if (!existsSync(fullPath)) {
+      throw new Error(`File not found: ${path}`)
+    }
+
+    const content = await readFile(fullPath, 'utf-8')
+    const lines = content.split(/\r?\n/)
+    const from = Math.max(1, Number(startLine || 1))
+    const boundedWindowSize = Math.min(Math.max(10, Number(windowSize || 30)), 50)
+    const boundedWindowCount = Math.min(Math.max(1, Number(maxWindows || 4)), 10)
+    const keywords = tokenizeScanTarget(target || '')
+    const windows: Array<Record<string, unknown>> = []
+
+    let cursor = from
+    for (let index = 0; index < boundedWindowCount && cursor <= lines.length; index++) {
+      const slice = lines.slice(cursor - 1, cursor - 1 + boundedWindowSize)
+      const endLine = Math.min(lines.length, cursor + slice.length - 1)
+      const matchedTerms = new Set<string>()
+      const notableLines: Array<Record<string, unknown>> = []
+
+      slice.forEach((line, offset) => {
+        const lower = line.toLowerCase()
+        const matched = keywords.filter((keyword) => lower.includes(keyword))
+        if (matched.length === 0) return
+        matched.forEach((keyword) => matchedTerms.add(keyword))
+        notableLines.push({
+          line: cursor + offset,
+          matchedTerms: matched,
+          content: line.trim().slice(0, 220)
+        })
+      })
+
+      windows.push({
+        startLine: cursor,
+        endLine,
+        matchedTermCount: matchedTerms.size,
+        matchedTerms: [...matchedTerms],
+        notableLines,
+        preview: buildNumberedText(slice.slice(0, Math.min(slice.length, 12)), cursor)
+      })
+
+      cursor = endLine + 1
+    }
+
     return JSON.stringify({
-      name: basename(fullPath),
-      path: relative(workspace || '', fullPath),
-      size: s.size,
-      isDirectory: s.isDirectory(),
-      isFile: s.isFile(),
-      ext: extname(fullPath),
-      modified: s.mtime.toISOString(),
-      created: s.birthtime.toISOString(),
-      md5: hash
+      path,
+      target: target || '',
+      totalLines: lines.length,
+      startLine: from,
+      windowSize: boundedWindowSize,
+      scannedWindows: windows.length,
+      nextStartLine: cursor <= lines.length ? cursor : null,
+      completed: cursor > lines.length,
+      recommendedNextAction: cursor > lines.length
+        ? 'Inspect notable ranges with read_file_chunk or hand the result to a fixer agent.'
+        : 'Continue scanning or inspect a notable range with read_file_chunk.',
+      windows
     }, null, 2)
   })
 
@@ -365,11 +688,14 @@ export function registerToolHandlers(): void {
   })
 
   ipcMain.handle('tools:readFileChunk', async (_, workspace: string | null, path: string, startLine?: number, maxLines?: number) => {
-    const fullPath = safePath(workspace, path)
+    const fullPath = await ensureManagedWorkspaceTextFile(workspace, path)
+    if (!existsSync(fullPath)) {
+      throw new Error(`File not found: ${path}`)
+    }
     const content = await readFile(fullPath, 'utf-8')
     const lines = content.split(/\r?\n/)
     const from = Math.max(1, Number(startLine || 1))
-    const limit = Math.min(Math.max(1, Number(maxLines || 200)), 500)
+    const limit = Math.min(Math.max(1, Number(maxLines || 40)), 200)
     const slice = lines.slice(from - 1, from - 1 + limit)
     const endLine = Math.min(lines.length, from + slice.length - 1)
     return JSON.stringify({
@@ -378,23 +704,33 @@ export function registerToolHandlers(): void {
       endLine,
       totalLines: lines.length,
       hasMore: endLine < lines.length,
-      content: slice.join('\n')
+      nextStartLine: endLine < lines.length ? endLine + 1 : null,
+      content: slice.join('\n'),
+      numberedContent: buildNumberedText(slice, from)
     }, null, 2)
   })
 
   ipcMain.handle('tools:summarizeFile', async (_, workspace: string | null, path: string) => {
-    const fullPath = safePath(workspace, path)
+    const fullPath = await ensureManagedWorkspaceTextFile(workspace, path)
+    if (!existsSync(fullPath)) {
+      throw new Error(`File not found: ${path}`)
+    }
     const s = await stat(fullPath)
     if (!s.isFile()) throw new Error('summarizeFile only supports files')
     const content = await readFile(fullPath, 'utf-8')
     const lines = content.split(/\r?\n/)
     const summary = {
       path,
+      name: basename(fullPath),
+      ext: extname(fullPath),
       size: s.size,
       totalLines: lines.length,
       firstNonEmptyLine: lines.find((line) => line.trim().length > 0) || '',
       preview: summarizeTextChunk(content),
-      truncated: content.length > 4000
+      truncated: content.length > 4000,
+      recommendedReadMode: lines.length > 240 || s.size > 24000 ? 'scan_file_windows + read_file_chunk' : 'read_file',
+      recommendedChunkSize: lines.length > 120 ? 30 : 40,
+      numberedPreview: buildNumberedText(lines.slice(0, 8), 1)
     }
     return JSON.stringify(summary, null, 2)
   })
@@ -622,7 +958,7 @@ export function registerToolHandlers(): void {
 
     const entries = await readdir(workspace, { withFileTypes: true })
     for (const entry of entries) {
-      if (['.git', '.acnoryx', 'node_modules', 'memory', 'research', 'web-summaries', 'attachments', 'file-history', 'browser-data', 'MEMORY.md', 'browser-history.json'].includes(entry.name)) continue
+      if (['.git', '.acnoryx', 'agents', 'node_modules', 'memory', 'research', 'web-summaries', 'attachments', 'file-history', 'browser-data', 'MEMORY.md', 'browser-history.json'].includes(entry.name)) continue
       const src = join(workspace, entry.name)
       const dst = join(targetPath, entry.name)
       await cp(src, dst, { recursive: true })
@@ -640,13 +976,14 @@ export function registerToolHandlers(): void {
   } = { browser: null, tabs: new Map(), activeTabId: null }
 
   const createBrowserTabId = () => `tab_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`
+  const playwrightModuleName = 'playwright'
 
   async function ensureBrowser(): Promise<typeof browserContext> {
     if (browserContext.browser) return browserContext
 
     try {
       // Dynamic import playwright - it may not be installed
-      const { chromium } = await import('playwright')
+      const { chromium } = await import(playwrightModuleName) as { chromium: { launch: (options: Record<string, unknown>) => Promise<any> } }
       const browser = await chromium.launch({
         headless: true,
         args: ['--no-sandbox', '--disable-setuid-sandbox']

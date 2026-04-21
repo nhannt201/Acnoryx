@@ -3,6 +3,23 @@
  */
 import type { ToolCall, ToolResult } from '@/types'
 
+type ExtendedFileToolsApi = typeof window.api.tools & {
+  inspectPath: (workspace: string | null, path: string) => Promise<string>
+  directoryReport: (workspace: string | null, path: string, maxDepth?: number, maxEntries?: number) => Promise<string>
+  scanFileWindows: (
+    workspace: string | null,
+    path: string,
+    target?: string,
+    startLine?: number,
+    windowSize?: number,
+    maxWindows?: number
+  ) => Promise<string>
+}
+
+function getExtendedFileToolsApi(): ExtendedFileToolsApi {
+  return window.api.tools as ExtendedFileToolsApi
+}
+
 export async function executeReadFile(call: ToolCall, workspacePath: string | null): Promise<ToolResult> {
   const path = call.arguments.path as string
   const result = await window.api.tools.readFile(workspacePath, path)
@@ -60,6 +77,30 @@ export async function executeMoveFile(call: ToolCall, workspacePath: string | nu
 export async function executeFileInfo(call: ToolCall, workspacePath: string | null): Promise<ToolResult> {
   const path = call.arguments.path as string
   const result = await window.api.tools.fileInfo(workspacePath, path)
+  return { toolCallId: call.id, name: call.name, result, success: true }
+}
+
+export async function executeInspectPath(call: ToolCall, workspacePath: string | null): Promise<ToolResult> {
+  const path = call.arguments.path as string
+  const result = await getExtendedFileToolsApi().inspectPath(workspacePath, path)
+  return { toolCallId: call.id, name: call.name, result, success: true }
+}
+
+export async function executeDirectoryReport(call: ToolCall, workspacePath: string | null): Promise<ToolResult> {
+  const path = (call.arguments.path as string) || '.'
+  const maxDepth = (call.arguments.max_depth as number) || undefined
+  const maxEntries = (call.arguments.max_entries as number) || undefined
+  const result = await getExtendedFileToolsApi().directoryReport(workspacePath, path, maxDepth, maxEntries)
+  return { toolCallId: call.id, name: call.name, result, success: true }
+}
+
+export async function executeScanFileWindows(call: ToolCall, workspacePath: string | null): Promise<ToolResult> {
+  const path = call.arguments.path as string
+  const target = (call.arguments.target as string) || undefined
+  const startLine = (call.arguments.start_line as number) || undefined
+  const windowSize = (call.arguments.window_size as number) || undefined
+  const maxWindows = (call.arguments.max_windows as number) || undefined
+  const result = await getExtendedFileToolsApi().scanFileWindows(workspacePath, path, target, startLine, windowSize, maxWindows)
   return { toolCallId: call.id, name: call.name, result, success: true }
 }
 
@@ -121,6 +162,9 @@ export const FILE_TOOLS: Record<string, (call: ToolCall, ws: string | null) => P
   copy_file: executeCopyFile,
   move_file: executeMoveFile,
   file_info: executeFileInfo,
+  inspect_path: executeInspectPath,
+  directory_report: executeDirectoryReport,
+  scan_file_windows: executeScanFileWindows,
   summarize_file: executeSummarizeFile,
   list_file_history: executeListFileHistory,
   restore_file_history: executeRestoreFileHistory,

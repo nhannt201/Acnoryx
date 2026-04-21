@@ -34,6 +34,7 @@ export interface ChatMessage {
   error?: ChatError
   /** Sub-agent that produced this message */
   subAgentId?: string
+  executionTrace?: AgentExecutionTrace
 }
 
 export interface ChatError {
@@ -148,15 +149,19 @@ export type SubAgentCategory = 'system' | 'llm'
 
 export type SubAgentType =
   | 'analytic'
+  | 'analytic_plan'
   | 'conversation_name'
   | 'plan'
   | 'search_message'
   | 'compact'
   | 'memory'
   | 'history'
+  | 'summary'
   | 'summary_web'
-  | 'research'
   | 'browser'
+  | 'research'
+  | 'exec'
+  | 'file'
   | 'workspace'
   | 'folder'
 
@@ -228,6 +233,19 @@ export interface AgentStep {
   detail?: string
   subAgentTask?: SubAgentTask
   collapsed?: boolean
+  surface?: 'chat' | 'hidden'
+}
+
+export interface AgentExecutionTrace {
+  id: string
+  label: string
+  status: 'running' | 'done' | 'error'
+  startedAt: number
+  completedAt?: number
+  autoMode?: boolean
+  summary?: string
+  contextUsage?: ContextUsage
+  steps: AgentStep[]
 }
 
 // ─── Queued message ────────────────────────────────────────────

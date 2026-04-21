@@ -56,6 +56,18 @@ const api = {
       ipcRenderer.invoke('tools:moveFile', workspace, src, dest),
     fileInfo: (workspace: string | null, path: string) =>
       ipcRenderer.invoke('tools:fileInfo', workspace, path),
+    inspectPath: (workspace: string | null, path: string) =>
+      ipcRenderer.invoke('tools:inspectPath', workspace, path),
+    directoryReport: (workspace: string | null, path: string, maxDepth?: number, maxEntries?: number) =>
+      ipcRenderer.invoke('tools:directoryReport', workspace, path, maxDepth, maxEntries),
+    scanFileWindows: (
+      workspace: string | null,
+      path: string,
+      target?: string,
+      startLine?: number,
+      windowSize?: number,
+      maxWindows?: number
+    ) => ipcRenderer.invoke('tools:scanFileWindows', workspace, path, target, startLine, windowSize, maxWindows),
     createDirectory: (workspace: string | null, path: string) =>
       ipcRenderer.invoke('tools:createDirectory', workspace, path),
     fileExists: (workspace: string | null, path: string) =>

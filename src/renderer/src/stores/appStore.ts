@@ -190,6 +190,9 @@ const DEFAULT_TOOL_CONFIGS: ToolConfig[] = [
   { name: 'copy_file', label: 'Copy File', category: 'file', enabled: true, description: 'Copy files/directories' },
   { name: 'move_file', label: 'Move File', category: 'file', enabled: true, description: 'Move/rename files' },
   { name: 'file_info', label: 'File Info', category: 'file', enabled: true, description: 'Get file metadata' },
+  { name: 'inspect_path', label: 'Inspect Path', category: 'file', enabled: true, description: 'Inspect file or directory metadata before reading' },
+  { name: 'directory_report', label: 'Directory Report', category: 'file', enabled: true, description: 'Build a markdown tree with depth and extension stats' },
+  { name: 'scan_file_windows', label: 'Scan File Windows', category: 'file', enabled: true, description: 'Scan large text files in 10-50 line windows for a target task' },
   { name: 'summarize_file', label: 'Summarize File', category: 'file', enabled: true, description: 'Preview structure before reading large files' },
   { name: 'list_file_history', label: 'List File History', category: 'file', enabled: true, description: 'List safe snapshots for a file' },
   { name: 'restore_file_history', label: 'Restore File Snapshot', category: 'file', enabled: true, description: 'Restore a file from workspace-local history' },
@@ -222,7 +225,7 @@ const DEFAULT_TOOL_CONFIGS: ToolConfig[] = [
   { name: 'search_chat_history', label: 'Search History', category: 'memory', enabled: true, description: 'Search past conversations' },
   // Web/Search
   { name: 'web_search', label: 'Web Search', category: 'search', enabled: true, description: 'Search the web' },
-  { name: 'web_scrape', label: 'Web Scrape', category: 'search', enabled: true, description: 'Fetch & extract web page' },
+  { name: 'web_scrape', label: 'Web Scrape', category: 'search', enabled: false, description: 'Raw fetch fallback for static pages only' },
   // Planning
   { name: 'create_plan', label: 'Create Plan', category: 'planning', enabled: true, description: 'Create execution plan' },
   { name: 'update_plan', label: 'Update Plan', category: 'planning', enabled: true, description: 'Update plan title/tasks' },
@@ -232,13 +235,14 @@ const DEFAULT_TOOL_CONFIGS: ToolConfig[] = [
   // Sub-agents
   { name: 'agent_plan', label: 'Plan Agent', category: 'agent', enabled: true, description: 'Plan sub-agent' },
   { name: 'agent_memory', label: 'Memory Agent', category: 'agent', enabled: true, description: 'Memory sub-agent' },
-  { name: 'agent_search_messages', label: 'Search Agent', category: 'agent', enabled: true, description: 'Search messages sub-agent' },
   { name: 'agent_compact', label: 'Compact Agent', category: 'agent', enabled: true, description: 'Compact context sub-agent' },
   { name: 'agent_history', label: 'History Agent', category: 'agent', enabled: true, description: 'History search sub-agent' },
-  { name: 'agent_summary_web', label: 'Summary Agent', category: 'agent', enabled: true, description: 'Web summary sub-agent' },
-  { name: 'agent_research', label: 'Research Agent', category: 'agent', enabled: true, description: 'Research sub-agent' },
+  { name: 'agent_summary', label: 'Summary Agent', category: 'agent', enabled: true, description: 'Summary sub-agent' },
   { name: 'agent_browser', label: 'Browser Agent', category: 'agent', enabled: true, description: 'Browser automation sub-agent' },
+  { name: 'agent_exec', label: 'Exec Agent', category: 'agent', enabled: true, description: 'Execution sub-agent' },
+  { name: 'agent_file', label: 'File Agent', category: 'agent', enabled: true, description: 'Large-file inspection sub-agent' },
   { name: 'agent_workspace', label: 'Workspace Agent', category: 'agent', enabled: true, description: 'Workspace operations sub-agent' },
+  { name: 'agent_search_messages', label: 'Search Agent', category: 'agent', enabled: true, description: 'Search messages sub-agent' },
   { name: 'agent_folder', label: 'Folder Agent', category: 'agent', enabled: true, description: 'Folder operations sub-agent' }
 ]
 

@@ -53,7 +53,7 @@ function safeResolve(basePath: string, childPath: string): string {
   return resolvedChild
 }
 
-const WORKSPACE_META_DIRECTORIES = ['research', 'web-summaries', 'memory', 'attachments', 'file-history', 'browser-data'] as const
+const WORKSPACE_META_DIRECTORIES = ['agents', 'research', 'web-summaries', 'memory', 'attachments', 'file-history', 'browser-data'] as const
 const WORKSPACE_META_FILES = ['MEMORY.md', 'browser-history.json'] as const
 
 function moveOrMergeLegacyWorkspaceEntry(basePath: string, entryName: string) {
@@ -98,11 +98,15 @@ function ensureConversationWorkspaceStructure(basePath: string) {
 
   const memoryIndex = join(basePath, 'MEMORY.md')
   const browserHistory = join(basePath, 'browser-history.json')
+  const analyticPlan = join(basePath, 'agents', 'analytic-plan.md')
   if (!existsSync(memoryIndex)) {
     writeFileSync(memoryIndex, '# MEMORY\n\nPersistent workspace memory index.\n\n## Entries\n', 'utf8')
   }
   if (!existsSync(browserHistory)) {
     writeFileSync(browserHistory, '[]', 'utf8')
+  }
+  if (!existsSync(analyticPlan)) {
+    writeFileSync(analyticPlan, '# Analytic Plan\n\n- Target:\n- Completion criteria:\n- Notes:\n', 'utf8')
   }
 }
 

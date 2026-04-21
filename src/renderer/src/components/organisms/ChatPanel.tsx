@@ -2,18 +2,27 @@ import { useRef, useEffect, useState, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import Lottie from 'lottie-react'
 import {
-  AlertCircle, RefreshCw, Zap,
-  ChevronDown, Check, Minimize2, Image as ImageIcon, X, Pencil
+  AlertCircle, RefreshCw,
+  Minimize2, Image as ImageIcon, X, Pencil
 } from 'lucide-react'
-import { ChatBubble, ChatInput, ThinkingBlock, ToolApprovalModal } from '@/components/molecules'
+import { ChatBubble, ChatInput, ExecutionTraceBlock, ThinkingBlock, ToolApprovalModal } from '@/components/molecules'
 import { Button, Text } from '@/components/atoms'
 import { TodoPanel } from '@/components/organisms/TodoPanel'
 import { useAppStore } from '@/stores/appStore'
 import { sendChatMessage, fetchModelCapabilities } from '@/utils/api'
-import { buildSystemPrompt, getFilteredTools } from '@/utils/systemPrompt'
+import { buildSystemPrompt } from '../../utils/systemPrompt'
 import { parseToolCalls, executeTool, toolRequiresPermission, formatToolResults } from '@/utils/toolExecutor'
-import { runAnalyticAgent, runAutoPilotVerifier, runCompactAgent, runConversationNameAgent } from '@/utils/subAgents'
-import type { ChatMessage, ChatError, FileAttachment, ToolCall, ToolResult, AgentStep, QueuedMessage, Plan, PlanItem } from '@/types'
+import {
+  ANALYTIC_PLAN_NOTE_PATH,
+  getOrchestratorToolDefinitions,
+  getOrchestratorToolNames,
+  runAnalyticPlanAgent,
+  runAutoPilotVerifier,
+  runCompactAgent,
+  runConversationNameAgent,
+  writeWorkspaceNote
+} from '@/utils/sub-agent'
+import type { ChatMessage, ChatError, FileAttachment, ToolCall, ToolResult, AgentExecutionTrace, AgentStep, QueuedMessage, Plan, PlanItem } from '@/types'
 import styles from './ChatPanel.module.css'
 import logoAnimation from '@/assets/lottie/logo-loading.json'
 
@@ -119,14 +128,58 @@ function looksLikeDeferredOrProposalResponse(content: string): boolean {
   ].some((pattern) => pattern.test(lower))
 }
 
-function buildAutoContinueMessage(userRequest: string, reason: string, planStatus: string): string {
+function buildAutoContinueMessage(userRequest: string, reason: string, planStatus: string, analyticNote?: string): string {
   return [
     '[AUTO_VERIFY]: The user target is not satisfied yet.',
     `Original target: ${userRequest}`,
     `Why you must continue: ${reason}`,
+    analyticNote ? `Analytic note:\n${analyticNote}` : null,
     `Current plan status:\n${planStatus}`,
     'Continue autonomously now. Use tools, create or revise the plan if needed, and do not stop with a proposal or a question unless truly missing required information.'
-  ].join('\n\n')
+  ].filter(Boolean).join('\n\n')
+}
+
+function cloneAgentStep(step: AgentStep): AgentStep {
+  return {
+    ...step,
+    subAgentTask: step.subAgentTask
+      ? {
+          ...step.subAgentTask,
+          toolSteps: step.subAgentTask.toolSteps.map((toolStep) => ({ ...toolStep }))
+        }
+      : undefined
+  }
+}
+
+function filterVisibleAgentSteps(steps: AgentStep[]): AgentStep[] {
+  return steps.filter((step) => step.surface !== 'hidden')
+}
+
+function buildExecutionTrace(
+  steps: AgentStep[],
+  executionMode: 'auto' | 'ask',
+  contextUsage: AgentExecutionTrace['contextUsage'],
+  label: string,
+  summary?: string
+): AgentExecutionTrace | null {
+  const visibleSteps = filterVisibleAgentSteps(steps)
+  if (visibleSteps.length === 0) return null
+
+  const hasError = visibleSteps.some((step) => step.status === 'error')
+  const isRunning = visibleSteps.some((step) => step.status === 'running')
+  const doneCount = visibleSteps.filter((step) => step.status === 'done').length
+
+  return {
+    id: crypto.randomUUID(),
+    label,
+    status: hasError ? 'error' : isRunning ? 'running' : 'done',
+    startedAt: visibleSteps[0].timestamp,
+    completedAt: isRunning ? undefined : Date.now(),
+    autoMode: executionMode === 'auto',
+    summary: summary || `${doneCount}/${visibleSteps.length} steps complete`,
+    contextUsage,
+    steps: visibleSteps.map((step) => cloneAgentStep(step))
+  }
 }
 
 function ChatTitleHeader({
@@ -222,6 +275,7 @@ export function ChatPanel() {
   const addAgentStep = useAppStore((s) => s.addAgentStep)
   const updateAgentStep = useAppStore((s) => s.updateAgentStep)
   const clearAgentSteps = useAppStore((s) => s.clearAgentSteps)
+  const clearSubAgentTasks = useAppStore((s) => s.clearSubAgentTasks)
 
   // Message queue
   const queuedMessages = useAppStore((s) => s.queuedMessages)
@@ -244,12 +298,7 @@ export function ChatPanel() {
     resolve: (approved: ToolCall[]) => void
   } | null>(null)
   const [screenshotModal, setScreenshotModal] = useState<string | null>(null)
-  const [stepsCollapsed, setStepsCollapsed] = useState(true)
-  // Auto-expand steps panel when agent starts running; re-collapse when done
-  useEffect(() => {
-    if (isStreaming) setStepsCollapsed(false)
-    else setStepsCollapsed(true)
-  }, [isStreaming])
+  const [liveExecutionTrace, setLiveExecutionTrace] = useState<AgentExecutionTrace | null>(null)
 
   const addTodoPlan = useAppStore((s) => s.addTodoPlan)
   const updateTodoPlan = useAppStore((s) => s.updateTodoPlan)
@@ -385,16 +434,6 @@ export function ChatPanel() {
       })
     }
 
-    const handleSpawnSubagent = (e: Event) => {
-      const { taskIndex, taskDesc } = (e as CustomEvent).detail
-      if (!activePlan) return
-      const items = [...activePlan.items]
-      if (items[taskIndex]) {
-        items[taskIndex] = { ...items[taskIndex], status: 'in-progress', statusMessage: `Sub-agent: ${taskDesc.slice(0, 60)}` }
-      }
-      updateTodoPlan(activePlan.id, { items })
-    }
-
     const handleSaveGlobalMemory = (e: Event) => {
       const { key, content } = (e as CustomEvent).detail
       addGlobalMemory({ id: crypto.randomUUID(), key, value: content, conversationId: '', createdAt: Date.now(), scope: 'global' })
@@ -407,7 +446,6 @@ export function ChatPanel() {
     window.addEventListener('acnoryx:remove-plan-item', handleRemovePlanItem)
     window.addEventListener('acnoryx:update-task', handleUpdateTask)
     window.addEventListener('acnoryx:revise-plan', handleRevisePlan)
-    window.addEventListener('acnoryx:spawn-subagent', handleSpawnSubagent)
     window.addEventListener('acnoryx:save-global-memory', handleSaveGlobalMemory)
 
     return () => {
@@ -418,7 +456,6 @@ export function ChatPanel() {
       window.removeEventListener('acnoryx:remove-plan-item', handleRemovePlanItem)
       window.removeEventListener('acnoryx:update-task', handleUpdateTask)
       window.removeEventListener('acnoryx:revise-plan', handleRevisePlan)
-      window.removeEventListener('acnoryx:spawn-subagent', handleSpawnSubagent)
       window.removeEventListener('acnoryx:save-global-memory', handleSaveGlobalMemory)
     }
   }, [activeConversationId, activePlan, addTodoPlan, updateTodoPlan, addGlobalMemory, removeTodoPlan])
@@ -462,16 +499,6 @@ export function ChatPanel() {
     setPendingApproval(null)
   }, [pendingApproval])
 
-  const toggleSubAgentCollapse = useCallback((step: AgentStep) => {
-    if (!step.subAgentTask) return
-    updateAgentStep(step.id, {
-      subAgentTask: {
-        ...step.subAgentTask,
-        collapsed: !step.subAgentTask.collapsed
-      }
-    })
-  }, [updateAgentStep])
-
   const handleSend = useCallback(async (content: string, attachments?: FileAttachment[]) => {
     if (!activeConversationId || !providerConfig.model) return
 
@@ -493,6 +520,8 @@ export function ChatPanel() {
     setIsThinking(true)
     setThinkingContent('')
     clearAgentSteps()
+    clearSubAgentTasks()
+    setLiveExecutionTrace(null)
 
     const thinkingStart = Date.now()
     const abortController = new AbortController()
@@ -551,6 +580,8 @@ export function ChatPanel() {
     })
 
     let pendingConversationTitle: { stepId: string; fallbackTitle: string; userMessage: string } | null = null
+    let analyticPlanNote = ''
+    let analyticAutoModeNote = ''
 
     if (userMsgCount === 1 && providerConfig.model) {
       const titleBeforeRename = getLiveConversation()?.title || ''
@@ -562,7 +593,8 @@ export function ChatPanel() {
           type: 'subagent',
           label: 'System: Conversation Name',
           status: 'running',
-          timestamp: Date.now()
+          timestamp: Date.now(),
+          surface: 'hidden'
         })
 
         const fallbackTitle = sanitizeGeneratedConversationTitle(buildFallbackConversationTitle(content))
@@ -575,49 +607,38 @@ export function ChatPanel() {
 
     // Always fetch the latest context length from the API (use detected max)
     let effectiveDetectedCtx = providerConfig.detectedContextWindow
+    let effectiveSupportsTools = providerConfig.supportsTools ?? false
     if (providerConfig.model) {
       try {
         const caps = await fetchModelCapabilities(providerConfig.baseUrl, providerConfig.provider, providerConfig.model)
-        if (caps.contextLength) {
-          effectiveDetectedCtx = caps.contextLength
-          // Persist to store so UI shows the latest value
-          useAppStore.getState().setProviderConfig({
-            detectedContextWindow: caps.contextLength,
-            supportsTools: caps.supportsTools,
-            supportsImages: caps.supportsImages
-          })
-        }
+        effectiveDetectedCtx = caps.contextLength ?? effectiveDetectedCtx
+        effectiveSupportsTools = caps.supportsTools
+        useAppStore.getState().setProviderConfig({
+          detectedContextWindow: caps.contextLength ?? undefined,
+          supportsTools: caps.supportsTools,
+          supportsImages: caps.supportsImages
+        })
       } catch { /* ignore — will fall back to previous or 32768 */ }
     }
 
-    // Build system prompt with context
     const enabledTools = toolConfigs.filter((tc) => tc.enabled).map((tc) => tc.name)
-    const ctxLimit = effectiveDetectedCtx ?? 32768
+    const orchestratorToolNames = getOrchestratorToolNames(enabledTools)
+    const ctxLimit = providerConfig.contextWindow ?? effectiveDetectedCtx ?? 32768
     const estTokens = Math.ceil(currentMessages.reduce((a, m) => a + m.content.length + (m.thinking?.length || 0), 0) / 3)
-    const systemPrompt = buildSystemPrompt({
-      workspacePath: effectiveWorkspace,
-      permissions: workspacePermissions,
-      executionMode,
-      enabledTools,
-      supportsTools: providerConfig.supportsTools,
-      language: i18n.language,
-      osPlatform: navigator.platform,
-      contextUsed: estTokens,
-      contextTotal: ctxLimit
-    })
 
     if (providerConfig.model) {
       const analyticStepId = crypto.randomUUID()
       addAgentStep({
         id: analyticStepId,
         type: 'subagent',
-        label: 'System: Analytic',
+        label: 'System: Analytic Plan',
         status: 'running',
-        timestamp: Date.now()
+        timestamp: Date.now(),
+        surface: 'chat'
       })
 
       try {
-        const analytic = await runAnalyticAgent(
+        const analytic = await runAnalyticPlanAgent(
           providerConfig.baseUrl,
           providerConfig.provider,
           providerConfig.model,
@@ -627,6 +648,13 @@ export function ChatPanel() {
           getLivePlan()?.title ?? null,
           i18n.language
         )
+
+        analyticPlanNote = analytic.noteMarkdown.trim()
+        analyticAutoModeNote = analytic.autoModeNote.trim()
+
+        if (!analytic.skipUpdate && effectiveWorkspace && analyticPlanNote) {
+          await writeWorkspaceNote(effectiveWorkspace, ANALYTIC_PLAN_NOTE_PATH, analyticPlanNote)
+        }
 
         updateAgentStep(analyticStepId, { status: 'done', detail: analytic.summary.slice(0, 120) || undefined })
 
@@ -657,11 +685,22 @@ export function ChatPanel() {
       }
     }
 
+    const systemPrompt = buildSystemPrompt({
+      workspacePath: effectiveWorkspace,
+      permissions: workspacePermissions,
+      executionMode,
+      enabledTools: orchestratorToolNames,
+      supportsTools: effectiveSupportsTools,
+      language: i18n.language,
+      osPlatform: navigator.platform,
+      contextUsed: estTokens,
+      contextTotal: ctxLimit
+    })
+
     // Agent loop
     let iteration = 0
     let shouldContinue = true
     let noToolNudgeCount = 0
-    let totalToolsExecuted = 0
     const collectedSources: { url: string; title: string }[] = []
 
     const looksLikeIncompleteTask = (content: string): boolean => {
@@ -696,7 +735,8 @@ export function ChatPanel() {
         type: 'thinking',
         label: iteration === 1 ? t('chat.thinking') : t('chat.iteration', { n: iteration }),
         status: 'running',
-        timestamp: Date.now()
+        timestamp: Date.now(),
+        surface: 'chat'
       })
 
       const assistantMsg: ChatMessage = {
@@ -734,15 +774,15 @@ export function ChatPanel() {
 
         const messagesWithSystem = [
           { role: 'system', content: systemPrompt },
+          ...(analyticPlanNote ? [{ role: 'system', content: `Analytic note:\n${analyticPlanNote}` }] : []),
           ...apiMessages
         ]
 
         // Prepare native tools if model supports them
         const apiOptions: { tools?: any[]; onToolCalls?: (calls: { name: string; arguments: Record<string, unknown> }[]) => void } = {}
 
-        if (providerConfig.supportsTools) {
-          const filteredToolDefs = getFilteredTools(enabledTools)
-          apiOptions.tools = filteredToolDefs
+        if (effectiveSupportsTools) {
+          apiOptions.tools = getOrchestratorToolDefinitions(orchestratorToolNames)
           apiOptions.onToolCalls = (calls) => {
             for (const c of calls) {
               if (c.name) {
@@ -779,7 +819,7 @@ export function ChatPanel() {
             })
           },
           abortController.signal,
-          { ...apiOptions, contextWindow: effectiveDetectedCtx ?? undefined }
+          { ...apiOptions, contextWindow: ctxLimit }
         )
       } catch (err) {
         const chatError = classifyError(err as Error)
@@ -826,7 +866,8 @@ export function ChatPanel() {
             type: 'subagent',
             label: t('chat.verifyingTarget', { defaultValue: 'System: Verify' }),
             status: 'running',
-            timestamp: Date.now()
+            timestamp: Date.now(),
+            surface: 'chat'
           })
 
           try {
@@ -839,6 +880,7 @@ export function ChatPanel() {
               fullContent,
               buildConversationSummary(currentMessages),
               buildPlanStatusSnapshot(livePlan),
+              analyticPlanNote,
               i18n.language
             )
             shouldAutoContinue = verification.shouldContinue
@@ -870,7 +912,7 @@ export function ChatPanel() {
           const nudgeMsg: ChatMessage = {
             id: crypto.randomUUID(),
             role: 'system',
-            content: buildAutoContinueMessage(content, autoContinueReason || t('chat.autoContinue'), buildPlanStatusSnapshot(livePlan)),
+            content: buildAutoContinueMessage(content, autoContinueReason || t('chat.autoContinue'), buildPlanStatusSnapshot(livePlan), analyticAutoModeNote),
             timestamp: Date.now()
           }
           currentMessages = [...currentMessages, nudgeMsg]
@@ -884,7 +926,7 @@ export function ChatPanel() {
       }
 
       // Filter out disabled tools
-      const allowedToolCalls = allToolCalls.filter((tc) => enabledTools.includes(tc.name))
+      const allowedToolCalls = allToolCalls.filter((tc) => orchestratorToolNames.includes(tc.name))
       if (allowedToolCalls.length === 0) break
 
       // Model is actively using tools — reset nudge counter
@@ -911,9 +953,6 @@ export function ChatPanel() {
 
       if (toolsToExecute.length === 0) break
 
-      // Count executed tools so nudge logic knows we're in a real task
-      totalToolsExecuted += toolsToExecute.length
-
       // Execute tools with step tracking
       const results: ToolResult[] = []
       for (const tc of toolsToExecute) {
@@ -931,6 +970,7 @@ export function ChatPanel() {
           label: t(`chat.toolLabels.${tc.name}`, { defaultValue: tc.name.replace(/_/g, ' ') }),
           status: 'running',
           timestamp: Date.now(),
+          surface: 'chat',
           detail: JSON.stringify(tc.arguments).slice(0, 100)
         })
 
@@ -1046,6 +1086,37 @@ export function ChatPanel() {
       }
     }
 
+    const traceTokenEstimate = Math.ceil(currentMessages.reduce((acc, message) => acc + message.content.length + (message.thinking?.length || 0), 0) / 3)
+    const traceContextUsage = {
+      usedTokens: traceTokenEstimate,
+      totalTokens: ctxLimit,
+      percent: Math.min(100, Math.round((traceTokenEstimate / ctxLimit) * 100)),
+      isNearLimit: traceTokenEstimate / ctxLimit > 0.8
+    }
+    const traceSnapshot = buildExecutionTrace(
+      useAppStore.getState().agentSteps,
+      executionMode,
+      traceContextUsage,
+      t('chat.executionTrace', { defaultValue: 'Execution Trace' })
+    )
+
+    if (traceSnapshot) {
+      const lastAssistantIdx = currentMessages.map((message, index) => ({ message, index })).filter(({ message }) => message.role === 'assistant').pop()
+      if (lastAssistantIdx) {
+        const updatedAssistant = { ...currentMessages[lastAssistantIdx.index], executionTrace: traceSnapshot }
+        currentMessages = [
+          ...currentMessages.slice(0, lastAssistantIdx.index),
+          updatedAssistant,
+          ...currentMessages.slice(lastAssistantIdx.index + 1)
+        ]
+        updateConversation(activeConversationId, { messages: currentMessages, updatedAt: Date.now() })
+      }
+    }
+
+    clearAgentSteps()
+    clearSubAgentTasks()
+    setLiveExecutionTrace(null)
+
     if (pendingConversationTitle) {
       const { stepId, fallbackTitle, userMessage } = pendingConversationTitle
       runConversationNameAgent(
@@ -1086,7 +1157,7 @@ export function ChatPanel() {
   }, [activeConversationId, messages, providerConfig, updateConversation, setIsStreaming,
     workspacePath, workspacePermissions, executionMode, requestApproval, t, toolConfigs,
     isStreaming, addQueuedMessage, popQueuedMessage, addAgentStep, updateAgentStep,
-    clearAgentSteps, setRightSidebarVisible, addTerminalEntry, customRootDir,
+    clearAgentSteps, clearSubAgentTasks, setRightSidebarVisible, addTerminalEntry, customRootDir,
     i18n.language, removeTodoPlan])
 
   const handleRetry = useCallback((errorMsgId: string) => {
@@ -1111,8 +1182,43 @@ export function ChatPanel() {
   const totalChars = messages.reduce((acc, m) => acc + m.content.length + (m.thinking?.length || 0), 0)
   const estimatedTokens = Math.ceil(totalChars / 3)
   const contextLimit = providerConfig.detectedContextWindow ?? 32768
-  const contextPercent = Math.min(100, Math.round((estimatedTokens / contextLimit) * 100))
+  const activeContextLimit = providerConfig.contextWindow ?? contextLimit
+  const contextPercent = Math.min(100, Math.round((estimatedTokens / activeContextLimit) * 100))
   const isNearLimit = contextPercent > 80
+
+  useEffect(() => {
+    const trace = buildExecutionTrace(
+      agentSteps,
+      executionMode,
+      {
+        usedTokens: estimatedTokens,
+        totalTokens: activeContextLimit,
+        percent: contextPercent,
+        isNearLimit
+      },
+      t('chat.executionTrace', { defaultValue: 'Execution Trace' }),
+      agentSteps.length > 0 ? `${agentSteps.filter((step) => step.status === 'done').length}/${filterVisibleAgentSteps(agentSteps).length || agentSteps.length} steps complete` : undefined
+    )
+    setLiveExecutionTrace(trace)
+  }, [activeContextLimit, agentSteps, executionMode, estimatedTokens, contextPercent, isNearLimit, t])
+
+  const contextUsageBar = (
+    <div className={styles.contextStrip}>
+      <div className={styles.contextHeader}>
+        <span className={styles.contextTitle}>{t('chat.context')}</span>
+        <span className={styles.contextNumbers}>{estimatedTokens.toLocaleString()}/{activeContextLimit.toLocaleString()} {t('chat.tokens')}</span>
+      </div>
+      <div className={styles.contextBar}>
+        <div
+          className={`${styles.contextFill} ${isNearLimit ? styles.contextFillWarn : ''}`}
+          style={{ width: `${Math.max(contextPercent, contextPercent === 0 ? 0 : 4)}%` }}
+        />
+      </div>
+      <div className={styles.contextFooter}>
+        {isNearLimit ? <span className={`${styles.contextBadge} ${styles.contextBadgeWarn}`}>{t('chat.nearLimit')}</span> : null}
+      </div>
+    </div>
+  )
 
   const handleCompact = useCallback(async () => {
     if (!activeConversationId || messages.length < 4 || !providerConfig.model || compactingRef.current) return
@@ -1187,6 +1293,7 @@ export function ChatPanel() {
           onStop={handleStop}
           isStreaming={isStreaming}
           disabled={!providerConfig.model}
+          statusSlot={contextUsageBar}
         />
       </div>
     )
@@ -1243,6 +1350,9 @@ export function ChatPanel() {
                 isThinking={false}
               />
             )}
+            {msg.role === 'assistant' && msg.executionTrace && (
+              <ExecutionTraceBlock trace={msg.executionTrace} />
+            )}
             <ChatBubble message={msg} />
             {/* Screenshot/image attachments */}
             {msg.attachments && msg.attachments.filter((a) => a.dataUrl && a.type.startsWith('image/')).length > 0 && (
@@ -1281,6 +1391,9 @@ export function ChatPanel() {
         {isThinking && (
           <ThinkingBlock content={thinkingContent} isThinking={true} />
         )}
+        {liveExecutionTrace && (
+          <ExecutionTraceBlock trace={liveExecutionTrace} isLive={true} />
+        )}
 
         {/* Queued messages */}
         {queuedMessages.length > 0 && (
@@ -1297,64 +1410,13 @@ export function ChatPanel() {
         <div ref={messagesEndRef} />
       </div>
 
-      {/* Agent steps — pinned above input, expands while streaming */}
-      {agentSteps.length > 0 && (
-        <div className={styles.stepsPanel}>
-          <button className={styles.stepsToggle} onClick={() => setStepsCollapsed((v) => !v)}>
-            <Zap size={12} />
-            <span>{t('chat.agentSteps')} ({agentSteps.filter((s: AgentStep) => s.status === 'done').length}/{agentSteps.length})</span>
-            <ChevronDown size={12} className={stepsCollapsed ? styles.rotated : ''} />
-          </button>
-          {!stepsCollapsed && (
-            <div className={styles.stepsList} ref={(el) => { if (el) el.scrollTop = el.scrollHeight }}>
-              {agentSteps.map((step: AgentStep) => (
-                <div key={step.id} className={`${styles.stepItem} ${styles[`step_${step.status}`]} ${step.status === 'running' ? styles.stepItemActive : ''}`}>
-                  {(() => {
-                    const isCollapsed = step.subAgentTask?.collapsed ?? step.status !== 'running'
-                    return (
-                      <>
-                        <div className={styles.stepHeader}>
-                          {step.status === 'done' ? <Check size={10} /> : step.status === 'error' ? <AlertCircle size={10} /> : <Zap size={10} className={styles.stepRunning} />}
-                          <span className={styles.stepLabel}>{step.label}</span>
-                          {step.detail && <span className={styles.stepDetail}>{step.detail}</span>}
-                          {step.subAgentTask && step.subAgentTask.toolSteps.length > 0 && (
-                            <button
-                              className={styles.subTaskToggle}
-                              onClick={() => toggleSubAgentCollapse(step)}
-                              title={isCollapsed ? t('chat.expand', { defaultValue: 'Expand' }) : t('chat.collapse', { defaultValue: 'Collapse' })}
-                            >
-                              <ChevronDown size={10} className={isCollapsed ? styles.rotated : ''} />
-                            </button>
-                          )}
-                        </div>
-                        {step.subAgentTask && step.subAgentTask.toolSteps.length > 0 && !isCollapsed && (
-                          <div className={styles.subTasksList} ref={(el) => { if (el) el.scrollTop = el.scrollHeight }}>
-                            {step.subAgentTask.toolSteps.map((sub) => (
-                              <div key={sub.id} className={`${styles.subTaskItem} ${styles[`step_${sub.status}`]}`}>
-                                <span className={styles.subTaskLabel}>
-                                  {sub.status === 'done' ? <Check size={8} /> : sub.status === 'error' ? <AlertCircle size={8} /> : <Zap size={8} className={styles.stepRunning} />}
-                                  {sub.label}
-                                </span>
-                                {sub.detail && <span className={styles.subTaskResult}>{sub.detail.slice(0, 140)}</span>}
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </>
-                    )
-                  })()}
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
+      {contextUsageBar}
       <ChatInput
         onSend={handleSend}
         onStop={handleStop}
         isStreaming={isStreaming}
         disabled={!providerConfig.model}
+        statusSlot={contextUsageBar}
       />
       {pendingApproval && (
         <ToolApprovalModal

@@ -18,6 +18,9 @@ interface ToolsAPI {
   copyFile: (workspace: string | null, src: string, dest: string) => Promise<string>
   moveFile: (workspace: string | null, src: string, dest: string) => Promise<string>
   fileInfo: (workspace: string | null, path: string) => Promise<string>
+  inspectPath: (workspace: string | null, path: string) => Promise<string>
+  directoryReport: (workspace: string | null, path: string, maxDepth?: number, maxEntries?: number) => Promise<string>
+  scanFileWindows: (workspace: string | null, path: string, target?: string, startLine?: number, windowSize?: number, maxWindows?: number) => Promise<string>
   createDirectory: (workspace: string | null, path: string) => Promise<string>
   fileExists: (workspace: string | null, path: string) => Promise<string>
   matchFiles: (workspace: string | null, pattern: string, path: string) => Promise<string>

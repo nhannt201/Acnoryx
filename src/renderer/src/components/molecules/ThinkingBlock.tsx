@@ -1,6 +1,6 @@
-import { useState } from 'react'
-import { ChevronDown, ChevronRight, Brain } from 'lucide-react'
+import { Brain } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { ExpandableSection } from './ExpandableSection'
 import styles from './ThinkingBlock.module.css'
 
 interface ThinkingBlockProps {
@@ -11,7 +11,6 @@ interface ThinkingBlockProps {
 
 export function ThinkingBlock({ content, duration, isThinking }: ThinkingBlockProps) {
   const { t } = useTranslation()
-  const [expanded, setExpanded] = useState(isThinking)
 
   const label = isThinking
     ? t('chat.thinking')
@@ -19,18 +18,20 @@ export function ThinkingBlock({ content, duration, isThinking }: ThinkingBlockPr
 
   return (
     <div className={styles.wrapper}>
-      <button className={styles.toggle} onClick={() => setExpanded(!expanded)}>
-        {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-        <Brain size={14} className={styles.brainIcon} />
-        <span className={styles.label}>{label}</span>
-        {isThinking && <span className={styles.dot}>●</span>}
-      </button>
-      {expanded && (
+      <ExpandableSection
+        title={label}
+        status={isThinking ? 'running' : 'done'}
+        tone="thinking"
+        defaultExpanded={isThinking || (content?.length || 0) < 220}
+        autoExpandWhenRunning={true}
+        autoCollapseWhenDone={isThinking}
+        icon={<Brain size={14} className={styles.brainIcon} />}
+      >
         <div className={styles.content}>
           {content}
-          {isThinking && <span className={styles.cursor}>▋</span>}
+          {isThinking ? <span className={styles.cursor}>▋</span> : null}
         </div>
-      )}
+      </ExpandableSection>
     </div>
   )
 }
