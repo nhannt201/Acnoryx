@@ -99,6 +99,27 @@ export class SessionStore {
     await this.writeJson(join(sessionRoot, '.acnoryx', 'memory', 'shared', 'facts.json'), { updatedAt: now, items: [] })
     await this.writeJson(join(sessionRoot, '.acnoryx', 'memory', 'shared', 'entities.json'), { updatedAt: now, items: [] })
     await this.writeJson(join(sessionRoot, '.acnoryx', 'memory', 'shared', 'decisions.json'), { updatedAt: now, items: [] })
+    for (const role of [
+      'human',
+      'profile-1',
+      'profile-2',
+      'profile-3',
+      'profile-4',
+      'planner',
+      'verification-agent',
+      'browser-agent',
+      'file-agent',
+      'memory-agent',
+      'retrieval-agent',
+      'consensus-manager'
+    ]) {
+      await this.writeJson(join(sessionRoot, '.acnoryx', 'memory', 'agents', `${role}.json`), {
+        role,
+        updatedAt: now,
+        lifecycle: 'created',
+        notes: []
+      })
+    }
     await this.writeJson(join(sessionRoot, '.acnoryx', 'plans', 'active-plan.json'), null)
     await this.writeJson(join(sessionRoot, '.acnoryx', 'todos', 'active-todos.json'), [])
     await this.writeJson(join(sessionRoot, '.acnoryx', 'imports', 'attachments.json'), [])
@@ -209,6 +230,36 @@ export class SessionStore {
     return { runId, runPath }
   }
 
+  async appendRunStep(sessionId: string, runId: string, step: Record<string, unknown>, customRoot?: string): Promise<void> {
+    const sessionRoot = join(await this.ensureRoot(customRoot), sessionId)
+    const runPath = join(sessionRoot, '.acnoryx', 'runs', runId)
+    const stepsDir = join(runPath, 'steps')
+    const toolLogsDir = join(runPath, 'tool-logs')
+    await mkdir(stepsDir, { recursive: true })
+    await mkdir(toolLogsDir, { recursive: true })
+
+    const existing = (await readdir(stepsDir, { withFileTypes: true }))
+      .filter((entry) => entry.isFile() && entry.name.endsWith('.json'))
+      .map((entry) => entry.name)
+      .sort()
+    const nextIndex = String(existing.length + 1).padStart(4, '0')
+    const stepId = String(step.id || randomUUID())
+    await this.writeJson(join(stepsDir, `${nextIndex}.${stepId}.json`), step)
+
+    if (step.toolId) {
+      await this.writeJson(join(toolLogsDir, `${nextIndex}.${String(step.toolId)}.json`), {
+        stepId,
+        toolId: step.toolId,
+        workerId: step.workerId,
+        title: step.title,
+        summary: step.summary,
+        detail: step.detail,
+        artifacts: step.artifacts || [],
+        createdAt: step.createdAt || new Date().toISOString()
+      })
+    }
+  }
+
   async saveCaseState(sessionId: string, caseState: OrchestrationCase, customRoot?: string): Promise<OrchestrationCase> {
     const sessionRoot = join(await this.ensureRoot(customRoot), sessionId)
     const runPath = caseState.activeRunId
@@ -236,6 +287,21 @@ export class SessionStore {
         caseId: caseState.id,
         contextPack: caseState.contextPack,
         updatedAt: caseState.updatedAt
+      })
+    }
+    for (const worker of caseState.workers) {
+      const assessment = caseState.consensus.assessments.find((entry) => entry.profileId === worker.id)
+      await this.writeJson(join(sessionRoot, '.acnoryx', 'memory', 'agents', `${worker.id}.json`), {
+        role: worker.id,
+        label: worker.label,
+        lifecycle: worker.lifecycle,
+        currentTask: worker.currentTask,
+        toolScope: worker.toolScope,
+        updatedAt: worker.updatedAt,
+        caseId: caseState.id,
+        assessment: assessment || null,
+        finalResponse: worker.id === 'human' ? caseState.finalResponse || null : undefined,
+        state: caseState.state
       })
     }
     if (caseState.finalResponse) {

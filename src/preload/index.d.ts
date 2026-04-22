@@ -32,6 +32,7 @@ declare global {
         savePlan: (sessionId: string, plan: ExecutionPlan, customRoot?: string | null) => Promise<ExecutionPlan>
         saveTodos: (sessionId: string, todos: PlanItem[], customRoot?: string | null) => Promise<PlanItem[]>
         createRun: (sessionId: string, summary: string, customRoot?: string | null) => Promise<{ runId: string; runPath: string }>
+        appendRunStep: (sessionId: string, runId: string, step: Record<string, unknown>, customRoot?: string | null) => Promise<boolean>
         saveCaseState: (sessionId: string, caseState: OrchestrationCase, customRoot?: string | null) => Promise<OrchestrationCase>
       }
       imports: {

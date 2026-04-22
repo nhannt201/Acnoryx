@@ -13,6 +13,7 @@ The app now runs around a new hub-and-spoke architecture instead of the old mono
 - `Session storage` now writes each chat session into its own root directory with separated history, memory, plans, todos, runs, browser state, and artifacts.
 - `Browser tooling` now includes a Playwright automation bridge in the main process and a visible browser panel in the renderer.
 - `UI` moved toward a compact text-first workspace with a mini sidebar, step stream, browser panel, terminal panel, and a small overview card for Human + profiles + consensus.
+- `Autopilot controls` now expose pause, resume, and stop from the workbench header instead of asking for intermediate confirmation.
 
 ## New Core Structure
 
@@ -46,6 +47,12 @@ The new runtime follows this bounded pipeline:
 7. Browser/File workers execute narrow tasks when needed.
 8. Verification Agent checks coverage and completion.
 9. Summarizer prepares the final user-facing synthesis.
+
+Execution state is also persisted per run:
+
+- each streamed step is written into `.acnoryx/runs/<run-id>/steps`
+- tool-facing step summaries are mirrored into `.acnoryx/runs/<run-id>/tool-logs`
+- Human, profiles, and reusable workers write local state into `.acnoryx/memory/agents/*.json`
 
 Important design rules:
 

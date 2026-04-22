@@ -51,6 +51,11 @@ export function registerModernHandlers(mainWindow: BrowserWindow): void {
     return await sessionStore.createRun(sessionId, summary, customRoot)
   })
 
+  ipcMain.handle('acnoryx:sessions:appendRunStep', async (_, sessionId: string, runId: string, step: Record<string, unknown>, customRoot?: string) => {
+    await sessionStore.appendRunStep(sessionId, runId, step, customRoot)
+    return true
+  })
+
   ipcMain.handle('acnoryx:sessions:saveCaseState', async (_, sessionId: string, caseState: OrchestrationCase, customRoot?: string) => {
     return await sessionStore.saveCaseState(sessionId, caseState, customRoot)
   })

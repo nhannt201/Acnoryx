@@ -1030,6 +1030,8 @@ export function WorkspaceApp() {
   const [pickedElement, setPickedElement] = useState<ElementPickRecord | null>(null)
   const [modelOptions, setModelOptions] = useState<ModelListItem[]>([])
   const [capability, setCapability] = useState<ModelCapability | null>(null)
+  const [isPaused, setIsPaused] = useState(false)
+  const autopilotControlRef = useRef({ paused: false, stopped: false })
 
   const capabilityValidation = capability ? validateModelCapability(capability) : null
 
@@ -1146,7 +1148,10 @@ export function WorkspaceApp() {
     if (!activeSession || !draftMessage.trim() || !capability || !capabilityValidation?.valid) return
 
     setRunning(true)
+    setIsPaused(false)
     setSteps([])
+    autopilotControlRef.current.paused = false
+    autopilotControlRef.current.stopped = false
 
     try {
       const request = draftMessage.trim()
@@ -1197,12 +1202,19 @@ export function WorkspaceApp() {
         request,
         settings,
         capability,
-        emitStep: (step) => pushStep(step),
+        emitStep: (step) => {
+          pushStep(step)
+          void window.acnoryx.sessions.appendRunStep(activeSession.summary.id, run.runId, step, settings.workspaceRootPath)
+        },
         updateCase: (caseState) => {
           setCurrentCase(caseState)
           void window.acnoryx.sessions.saveCaseState(activeSession.summary.id, caseState, settings.workspaceRootPath)
         },
-        browserAction
+        browserAction,
+        control: {
+          isPaused: () => autopilotControlRef.current.paused,
+          isStopped: () => autopilotControlRef.current.stopped
+        }
       })
 
       await window.acnoryx.sessions.savePlan(activeSession.summary.id, result.plan, settings.workspaceRootPath)
@@ -1218,6 +1230,9 @@ export function WorkspaceApp() {
       setCurrentCase(refreshed.caseState || result.caseState)
       setDraftMessage('')
     } finally {
+      autopilotControlRef.current.paused = false
+      autopilotControlRef.current.stopped = false
+      setIsPaused(false)
       setRunning(false)
     }
   }
@@ -1315,10 +1330,28 @@ export function WorkspaceApp() {
             <button className={styles.iconButton} type="button" onClick={() => setPanelMode('chat_browser')}>Chat+Browser</button>
             <button className={styles.iconButton} type="button" onClick={() => setPanelMode('chat_terminal')}>Chat+Terminal</button>
             <button className={styles.iconButton} type="button" onClick={() => setPanelMode('chat_browser_terminal')}>All</button>
-            <button className={styles.iconButton} type="button" disabled={!isRunning}>
-              <Pause size={14} />
+            <button
+              className={styles.iconButton}
+              type="button"
+              disabled={!isRunning}
+              onClick={() => {
+                const nextPaused = !isPaused
+                autopilotControlRef.current.paused = nextPaused
+                setIsPaused(nextPaused)
+              }}
+            >
+              {isPaused ? <Play size={14} /> : <Pause size={14} />}
             </button>
-            <button className={styles.iconButton} type="button" disabled={!isRunning}>
+            <button
+              className={styles.iconButton}
+              type="button"
+              disabled={!isRunning}
+              onClick={() => {
+                autopilotControlRef.current.stopped = true
+                autopilotControlRef.current.paused = false
+                setIsPaused(false)
+              }}
+            >
               <Square size={14} />
             </button>
           </div>

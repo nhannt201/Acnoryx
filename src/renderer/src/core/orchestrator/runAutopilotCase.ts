@@ -24,6 +24,10 @@ import { normalizeToolResult, routeToolForTask } from './toolRouter'
 
 type StepEmitter = (step: StreamStep) => void
 type CaseUpdater = (caseState: OrchestrationCase) => void
+type ExecutionControl = {
+  isPaused: () => boolean
+  isStopped: () => boolean
+}
 
 function now(): string {
   return new Date().toISOString()
@@ -65,6 +69,12 @@ function updateWorkers(
   }
   updateCase(nextState)
   return nextState
+}
+
+async function waitForExecutionWindow(control?: ExecutionControl): Promise<void> {
+  while (control?.isPaused() && !control.isStopped()) {
+    await new Promise((resolve) => setTimeout(resolve, 120))
+  }
 }
 
 function assessProfile(
@@ -330,6 +340,7 @@ export async function runAutopilotCase(input: {
   emitStep: StepEmitter
   updateCase: CaseUpdater
   browserAction?: () => Promise<{ summary: string; artifacts?: string[] }>
+  control?: ExecutionControl
 }): Promise<{ caseState: OrchestrationCase; plan: ExecutionPlan; todos: PlanItem[]; finalMessage: string }> {
   const validation = validateModelCapability(input.capability)
   const folderImports = input.session.folderImports
@@ -364,8 +375,29 @@ export async function runAutopilotCase(input: {
     contextPack
   }
 
+  const stopRun = (message?: string) => {
+    const stoppedPlan = caseState.plan || buildPlan(input.request, folderImports, /https?:\/\//i.test(input.request))
+    caseState.plan = stoppedPlan
+    caseState = updateWorkers(caseState, input.updateCase, 'human', 'failed', 'Execution stopped by user')
+    caseState = transitionCaseState(caseState, 'stopped')
+    caseState.finalResponse = message || (
+      input.settings.language === 'vi'
+        ? 'Autopilot da dung theo yeu cau cua user.'
+        : 'Autopilot stopped at the user request.'
+    )
+    input.updateCase(caseState)
+    return {
+      caseState,
+      plan: stoppedPlan,
+      todos: stoppedPlan.items,
+      finalMessage: caseState.finalResponse
+    }
+  }
+
   caseState = transitionCaseState(caseState, 'deliberating')
   input.updateCase(caseState)
+  await waitForExecutionWindow(input.control)
+  if (input.control?.isStopped()) return stopRun()
 
   let capabilityTool = routeToolForTask('capability-guard', 'context')
   caseState = updateWorkers(caseState, input.updateCase, 'capability-guard', 'running', 'Validate capability + context budget')
@@ -430,6 +462,9 @@ export async function runAutopilotCase(input: {
     return assessment
   })
 
+  await waitForExecutionWindow(input.control)
+  if (input.control?.isStopped()) return stopRun()
+
   const agreedCount = assessments.filter((item) => item.agreed).length
   caseState = updateWorkers(caseState, input.updateCase, 'consensus-manager', 'running', 'Aggregate profile review')
   caseState.consensus = {
@@ -489,6 +524,8 @@ export async function runAutopilotCase(input: {
   const hasUrl = /https?:\/\//i.test(input.request)
   caseState = transitionCaseState(caseState, 'planning')
   caseState.delegations = buildDelegations({ request: input.request, hasUrl, folderImports })
+  await waitForExecutionWindow(input.control)
+  if (input.control?.isStopped()) return stopRun()
   caseState = updateWorkers(caseState, input.updateCase, 'decomposer', 'running', 'Break plan into bounded tasks')
   input.emitStep(makeStep({
     workerId: 'decomposer',
@@ -520,6 +557,8 @@ export async function runAutopilotCase(input: {
 
   caseState = transitionCaseState(caseState, 'executing')
   input.updateCase(caseState)
+  await waitForExecutionWindow(input.control)
+  if (input.control?.isStopped()) return stopRun()
 
   caseState = updateWorkers(caseState, input.updateCase, 'execution-monitor-agent', 'running', 'Watch execution health')
   input.emitStep(makeStep({
@@ -531,6 +570,8 @@ export async function runAutopilotCase(input: {
 
   let browserSummary = ''
   if (input.browserAction) {
+    await waitForExecutionWindow(input.control)
+    if (input.control?.isStopped()) return stopRun()
     const browserTool = routeToolForTask('browser-agent', 'browser')
     caseState = updateWorkers(caseState, input.updateCase, 'browser-agent', 'running', 'Inspect target page')
     const browserResult = await input.browserAction()
@@ -552,6 +593,8 @@ export async function runAutopilotCase(input: {
   }
 
   if (folderImports.length > 0) {
+    await waitForExecutionWindow(input.control)
+    if (input.control?.isStopped()) return stopRun()
     caseState = updateWorkers(caseState, input.updateCase, 'retrieval-agent', 'running', 'Select relevant files from imports')
     input.emitStep(makeStep({
       workerId: 'retrieval-agent',
@@ -588,6 +631,8 @@ export async function runAutopilotCase(input: {
   caseState = updateWorkers(caseState, input.updateCase, 'execution-monitor-agent', 'completed')
 
   caseState = transitionCaseState(caseState, 'verifying')
+  await waitForExecutionWindow(input.control)
+  if (input.control?.isStopped()) return stopRun()
   caseState = updateWorkers(caseState, input.updateCase, 'verification-agent', 'running', 'Verify plan coverage')
   const verifyTool = routeToolForTask('verification-agent', 'verify')
   const verificationResult = normalizeToolResult({
@@ -608,6 +653,8 @@ export async function runAutopilotCase(input: {
   caseState = updateWorkers(caseState, input.updateCase, 'verification-agent', 'completed')
 
   caseState = transitionCaseState(caseState, 'summarizing')
+  await waitForExecutionWindow(input.control)
+  if (input.control?.isStopped()) return stopRun()
   caseState = updateWorkers(caseState, input.updateCase, 'summarizer-agent', 'running', 'Synthesize final response')
   const folderSummary = folderImports.length > 0
     ? folderImports.map((item) => `${item.projectType}, ${item.fileCount} files, working copy at ${item.workingCopyPath}`).join(' | ')

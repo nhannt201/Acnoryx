@@ -34,6 +34,8 @@ const acnoryx = {
       ipcRenderer.invoke('acnoryx:sessions:saveTodos', sessionId, todos, customRoot),
     createRun: (sessionId: string, summary: string, customRoot?: string | null) =>
       ipcRenderer.invoke('acnoryx:sessions:createRun', sessionId, summary, customRoot),
+    appendRunStep: (sessionId: string, runId: string, step: Record<string, unknown>, customRoot?: string | null) =>
+      ipcRenderer.invoke('acnoryx:sessions:appendRunStep', sessionId, runId, step, customRoot),
     saveCaseState: (sessionId: string, caseState: OrchestrationCase, customRoot?: string | null) =>
       ipcRenderer.invoke('acnoryx:sessions:saveCaseState', sessionId, caseState, customRoot)
   },
