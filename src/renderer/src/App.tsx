@@ -1,21 +1,7 @@
-import { useAppStore } from '@/stores/appStore'
-import { SplashScreen } from '@/components/pages/SplashScreen'
-import { SetupPage } from '@/components/pages/SetupPage'
-import { ChatPage } from '@/components/pages/ChatPage'
+import { WorkspaceApp } from '@/ui/workbench/WorkspaceApp'
 
 function App() {
-  const screen = useAppStore((s) => s.screen)
-
-  switch (screen) {
-    case 'splash':
-      return <SplashScreen />
-    case 'setup':
-      return <SetupPage />
-    case 'chat':
-      return <ChatPage />
-    default:
-      return <SplashScreen />
-  }
+  return <WorkspaceApp />
 }
 
 export default App

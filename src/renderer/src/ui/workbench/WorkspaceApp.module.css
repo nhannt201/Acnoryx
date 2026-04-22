@@ -1,0 +1,609 @@
+.shell {
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr);
+  min-height: 100vh;
+  background:
+    radial-gradient(circle at top left, rgba(15, 23, 42, 0.04), transparent 30%),
+    linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%);
+  color: #0f172a;
+  font-size: 13px;
+}
+
+.sidebar,
+.workspace,
+.chatColumn,
+.browserPanel,
+.terminalPanel,
+.overviewCard,
+.timeline,
+.todoPanel,
+.importsPanel,
+.composer,
+.modal {
+  min-height: 0;
+}
+
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-right: 1px solid rgba(100, 116, 139, 0.12);
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(18px);
+}
+
+.sidebarTop,
+.workspaceHeader,
+.workspaceHeaderControls,
+.panelHeader,
+.panelTitle,
+.overviewRow,
+.modalHeader,
+.modalFooter,
+.composerFooter,
+.composerActions,
+.terminalComposer,
+.terminalEntryHeader,
+.pickCardHeader,
+.pickCardActions,
+.browserDebugRow,
+.folderCardHeader,
+.folderCardActions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.logoButton,
+.iconButton,
+.primaryButton,
+.secondaryButton,
+.sessionItem,
+.browserTab,
+.stepSummary {
+  border: 1px solid rgba(100, 116, 139, 0.14);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.82);
+  color: inherit;
+  transition: background 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
+}
+
+.logoButton,
+.iconButton,
+.primaryButton,
+.secondaryButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 10px;
+  cursor: pointer;
+}
+
+.logoButton:hover,
+.iconButton:hover,
+.primaryButton:hover,
+.secondaryButton:hover,
+.sessionItem:hover,
+.browserTab:hover,
+.stepSummary:hover {
+  background: rgba(255, 255, 255, 0.96);
+  border-color: rgba(100, 116, 139, 0.24);
+}
+
+.iconButton:disabled,
+.primaryButton:disabled,
+.secondaryButton:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.primaryButton {
+  background: #17202a;
+  color: #f8fafc;
+}
+
+.secondaryButton {
+  background: rgba(248, 250, 252, 0.92);
+}
+
+.sessionList,
+.timeline,
+.todoPanel,
+.importsPanel,
+.terminalOutput {
+  overflow: auto;
+}
+
+.sessionItem {
+  width: 100%;
+  padding: 10px;
+  text-align: left;
+}
+
+.sessionItemActive,
+.browserTabActive {
+  background: #17202a;
+  color: #f8fafc;
+}
+
+.sessionItemTitle,
+.todoTitle,
+.panelTitle,
+.workspaceHeaderTitle,
+.pickCardTitle,
+.folderCardTitle {
+  font-weight: 600;
+}
+
+.sessionItemMeta,
+.todoMeta,
+.messageMeta,
+.panelMeta,
+.terminalMeta,
+.folderCardMeta,
+.profileChipMeta,
+.capabilityMeta,
+.overviewLabel {
+  font-size: 11px;
+  color: #475569;
+}
+
+.workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+}
+
+.workspaceHeaderTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mainPanels,
+.chatColumn {
+  flex: 1;
+  min-height: 0;
+}
+
+.chatColumn,
+.browserPanel,
+.terminalPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+}
+
+.overviewCard,
+.timeline,
+.todoPanel,
+.importsPanel,
+.browserPanel,
+.terminalPanel,
+.composer,
+.modal {
+  border: 1px solid rgba(100, 116, 139, 0.12);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.84);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.05);
+}
+
+.overviewCard,
+.timeline,
+.todoPanel,
+.importsPanel,
+.composer {
+  padding: 12px;
+}
+
+.overviewGrid,
+.profileGrid,
+.settingsGrid,
+.folderGrid {
+  display: grid;
+  gap: 10px;
+}
+
+.overviewGrid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.profileGrid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.profileChip,
+.terminalEntry,
+.pickCard,
+.capabilityBox,
+.folderCard,
+.browserDebugCard {
+  border: 1px solid rgba(100, 116, 139, 0.12);
+  border-radius: 12px;
+  padding: 10px;
+  background: rgba(248, 250, 252, 0.6);
+}
+
+.profileChipHeader,
+.contextPressure {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.overviewPill,
+.attachmentChip,
+.artifactChip {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: rgba(15, 23, 42, 0.08);
+}
+
+.contextSummary,
+.validationBox,
+.importsPanel,
+.folderCardList,
+.browserDebugCard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.validationLine {
+  font-size: 11px;
+  color: #475569;
+}
+
+.timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.message {
+  max-width: 88%;
+  padding: 10px 12px;
+  border-radius: 14px;
+  line-height: 1.45;
+  font-size: 13px;
+}
+
+.messageUser {
+  align-self: flex-end;
+  background: #17202a;
+  color: #f8fafc;
+}
+
+.messageAssistant {
+  align-self: flex-start;
+  background: rgba(248, 250, 252, 0.88);
+}
+
+.messageRole {
+  font-size: 10px;
+  text-transform: uppercase;
+  opacity: 0.6;
+  margin-bottom: 6px;
+}
+
+.messageBody {
+  white-space: pre-wrap;
+}
+
+.stepStream {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stepSummary {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 18px 1fr auto auto;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.stepText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stepStatus,
+.stepArrow {
+  font-size: 11px;
+  color: #475569;
+}
+
+.stepDetail {
+  margin-top: 6px;
+  padding: 10px;
+  border-left: 2px solid rgba(100, 116, 139, 0.18);
+  background: rgba(248, 250, 252, 0.65);
+  border-radius: 0 12px 12px 0;
+}
+
+.stepTitle {
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+
+.stepDetailText,
+.terminalText {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: "IBM Plex Mono", Consolas, monospace;
+  font-size: 11px;
+}
+
+.todoItem {
+  padding: 10px 0;
+  border-bottom: 1px solid rgba(100, 116, 139, 0.08);
+}
+
+.todoItem:last-child {
+  border-bottom: 0;
+}
+
+.inlineInput,
+.composerInput,
+.field input,
+.field select,
+.field textarea {
+  width: 100%;
+  border: 1px solid rgba(100, 116, 139, 0.18);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.92);
+  padding: 10px 12px;
+  color: inherit;
+}
+
+.composerInput {
+  min-height: 110px;
+  resize: vertical;
+}
+
+.attachmentRow,
+.artifactList,
+.browserTabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.browserToolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.browserToolbar .inlineInput {
+  flex: 1 1 260px;
+}
+
+.browserTab {
+  padding: 6px 10px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.browserViewport {
+  position: relative;
+  flex: 1;
+  min-height: 260px;
+  border-radius: 12px;
+  border: 1px solid rgba(100, 116, 139, 0.12);
+  background: rgba(248, 250, 252, 0.45);
+  overflow: auto;
+}
+
+.browserViewportPicking {
+  cursor: crosshair;
+}
+
+.browserPreviewImage {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.browserOverlay {
+  position: absolute;
+  border: 1px solid rgba(15, 23, 42, 0.9);
+  background: rgba(15, 23, 42, 0.08);
+  pointer-events: none;
+}
+
+.browserPickHint {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.8);
+  color: #f8fafc;
+  font-size: 11px;
+}
+
+.browserHostHint {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  color: #475569;
+  font-size: 11px;
+}
+
+.browserEmpty {
+  display: grid;
+  place-items: center;
+  min-height: 260px;
+  padding: 24px;
+  color: #64748b;
+  text-align: center;
+}
+
+.browserDebugRow {
+  justify-content: space-between;
+}
+
+.pickCardText {
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.folderGrid {
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+}
+
+.folderCardMeta {
+  display: flex;
+  gap: 10px;
+}
+
+.terminalOutput {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.terminalCommand {
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.composer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.contextPressure {
+  font-size: 11px;
+  color: #475569;
+}
+
+.resizeHandle {
+  width: 6px;
+  background: transparent;
+  position: relative;
+}
+
+.resizeHandle::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 2px;
+  height: 28px;
+  border-radius: 999px;
+  background: rgba(100, 116, 139, 0.2);
+}
+
+.modalBackdrop {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(15, 23, 42, 0.18);
+}
+
+.modal {
+  width: min(920px, 100%);
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.settingsSection {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sectionTitle {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #334155;
+}
+
+.settingsGrid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.field,
+.fieldCheckbox {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.fieldCheckbox {
+  flex-direction: row;
+  align-items: center;
+  padding: 12px;
+  border: 1px solid rgba(100, 116, 139, 0.12);
+  border-radius: 12px;
+  background: rgba(248, 250, 252, 0.7);
+}
+
+.emptyHint {
+  color: #64748b;
+  font-size: 12px;
+}
+
+.loadingScreen {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  gap: 10px;
+  background: #f8fafc;
+}
+
+.spin {
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 1100px) {
+  .shell {
+    grid-template-columns: 220px minmax(0, 1fr);
+  }
+
+  .settingsGrid,
+  .overviewGrid,
+  .profileGrid,
+  .folderGrid {
+    grid-template-columns: 1fr;
+  }
+
+}

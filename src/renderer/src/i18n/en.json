@@ -92,6 +92,7 @@
       "browser_new_tab": "New tab",
       "browser_close_tab": "Close tab",
       "browser_crop": "Crop screenshot",
+      "open_preview": "Open preview",
       "read_file": "Read file",
       "read_file_chunk": "Read file chunk",
       "write_file": "Write file",

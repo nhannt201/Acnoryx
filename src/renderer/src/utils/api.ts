@@ -1,4 +1,11 @@
-import type { ModelInfo } from '@/types'
+type ModelInfo = {
+  name: string
+  size?: string
+  modified?: string
+  supportsTools?: boolean
+  supportsImages?: boolean
+  contextLength?: number
+}
 
 type ModelCapabilities = {
   supportsTools: boolean
