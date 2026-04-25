@@ -43,7 +43,7 @@ import type {
 import { DEFAULT_SETTINGS, MAIN_PROFILE_DEFINITIONS } from '@shared/contracts'
 import { createCapabilityFromRuntime, estimateContextBudget, validateModelCapability } from '@shared/modelRegistry'
 import { fetchModelCapabilities, fetchModels, getDefaultUrl } from '@/utils/api'
-import { runAutopilotCase } from '@/core/orchestrator/runAutopilotCase'
+import { runAutopilotCase } from '@/core/orchestrator/executor'
 import { formatRelativeTimestamp, tLang } from '@/core/localize'
 import { useWorkbenchStore } from '@/core/workbenchStore'
 import { SessionSidebar } from './components/SessionSidebar'
@@ -58,7 +58,7 @@ import { TerminalPanel } from './components/TerminalPanel'
 import { BrowserPanel } from './components/BrowserPanel'
 import { SettingsModal } from './components/SettingsModal'
 import { SplashScreen } from './components/SplashScreen'
-import { capabilityLabel, createMessage, extractFirstUrl, formatBytes, normalizeRequestTitle, providerLabel, statusLabel } from './helpers'
+import { createMessage, extractFirstUrl, normalizeRequestTitle } from './helpers'
 import styles from './WorkspaceApp.module.css'
 
 type ModelListItem = {

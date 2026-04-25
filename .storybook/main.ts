@@ -2,7 +2,7 @@ import type { StorybookConfig } from '@storybook/react-vite'
 import { resolve } from 'path'
 
 const config: StorybookConfig = {
-  stories: ['../src/renderer/src/components/**/*.stories.@(ts|tsx)'],
+  stories: ['./src/renderer/src/ui/workbench/components/**/*.stories.@(ts|tsx)'],
   addons: [
     '@storybook/addon-essentials',
     '@storybook/addon-interactions'

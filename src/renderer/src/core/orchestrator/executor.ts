@@ -1,7 +1,6 @@
 import type {
   AppSettings,
   ContextBudgetDecision,
-  DelegationRequest,
   ExecutionPlan,
   FolderImportManifest,
   MainProfileId,
@@ -16,11 +15,13 @@ import type {
 } from '@shared/contracts'
 import { MAIN_PROFILE_DEFINITIONS } from '@shared/contracts'
 import { estimateContextBudget, validateModelCapability } from '@shared/modelRegistry'
-import { HUMAN_SUPERVISOR_PROMPT, PROFILE_PROMPTS, WORKER_PROMPTS } from './prompts'
+import { HUMAN_SUPERVISOR_PROMPT, WORKER_PROMPTS } from './prompts'
 import { buildContextPackSummary } from './contextPack'
 import { transitionCaseState } from './stateMachine'
 import { createWorkerPool, retireCompletedWorkers, setWorkerLifecycle } from './workerPool'
 import { normalizeToolResult, routeToolForTask } from './toolRouter'
+import { assessProfile, buildDelegations, buildPlan } from './planner'
+import { buildFinalResponse } from './response'
 
 type StepEmitter = (step: StreamStep) => void
 type CaseUpdater = (caseState: OrchestrationCase) => void
@@ -77,261 +78,6 @@ async function waitForExecutionWindow(control?: ExecutionControl): Promise<void>
   }
 }
 
-function assessProfile(
-  profileId: MainProfileId,
-  profileLabel: string,
-  request: string,
-  capability: ModelCapability,
-  folderImports: FolderImportManifest[]
-): ProfileAssessment {
-  const hasUrl = /https?:\/\//i.test(request)
-  const hasCodeImport = folderImports.some((item) => item.projectType === 'code_project')
-  const longRequest = request.trim().split(/\s+/).length > 35
-  const smallModelPenalty = capability.status === 'limited' ? 0.08 : 0
-
-  const scoreBase = profileId === 'profile-1'
-    ? 0.88
-    : profileId === 'profile-2'
-      ? 0.91
-      : profileId === 'profile-3'
-        ? 0.76
-        : 0.84
-
-  const confidence = Math.max(
-    0.51,
-    Math.min(0.97, scoreBase + (hasUrl ? 0.04 : 0) + (hasCodeImport ? 0.03 : 0) - (longRequest ? 0.02 : 0) - smallModelPenalty)
-  )
-  const agreed = profileId === 'profile-3' ? confidence >= 0.8 : confidence >= 0.7
-  const rationale = `${PROFILE_PROMPTS[profileId]} Confidence ${Math.round(confidence * 100)}%.`
-  const risks: string[] = []
-  const suggestedAdjustments: string[] = []
-
-  if (capability.status === 'limited') {
-    risks.push('Keep context packs short and rely on shared memory instead of broad history.')
-    suggestedAdjustments.push('Increase decomposition and verification cadence.')
-  }
-  if (hasCodeImport) {
-    suggestedAdjustments.push('Inspect the imported working copy before changing files.')
-  }
-  if (hasUrl) {
-    suggestedAdjustments.push('Capture browser artifacts after the first page check.')
-  }
-  if (profileId === 'profile-3') {
-    risks.push('Watch for plan drift or false completion claims.')
-  }
-
-  return {
-    profileId,
-    displayName: profileLabel,
-    agreed,
-    confidence,
-    rationale,
-    risks,
-    suggestedAdjustments
-  }
-}
-
-function buildPlan(request: string, folderImports: FolderImportManifest[], hasUrl: boolean): ExecutionPlan {
-  const items: PlanItem[] = [
-    {
-      id: crypto.randomUUID(),
-      title: 'Validate capability and context budget',
-      purpose: 'Confirm the selected model can run safely in autopilot mode.',
-      ownerAgent: 'capability-guard',
-      status: 'done',
-      dependsOn: [],
-      outputLinks: [],
-      lastUpdate: now()
-    },
-    {
-      id: crypto.randomUUID(),
-      title: 'Review consensus and task framing',
-      purpose: 'Record the 4-profile decision and confirm execution is bounded.',
-      ownerAgent: 'consensus-manager',
-      status: 'done',
-      dependsOn: [],
-      outputLinks: [],
-      lastUpdate: now()
-    },
-    {
-      id: crypto.randomUUID(),
-      title: 'Create the active plan and todo set',
-      purpose: 'Normalize execution into narrow tasks with reusable worker roles.',
-      ownerAgent: 'planner',
-      status: 'done',
-      dependsOn: [],
-      outputLinks: [],
-      lastUpdate: now()
-    }
-  ]
-
-  if (folderImports.length > 0) {
-    items.push({
-      id: crypto.randomUUID(),
-      title: 'Inspect imported folder working copy',
-      purpose: 'Retrieve only the relevant files from the imported tree.',
-      ownerAgent: 'file-agent',
-      status: 'done',
-      dependsOn: [],
-      outputLinks: folderImports.map((item) => item.workingCopyPath),
-      lastUpdate: now()
-    })
-  }
-
-  if (hasUrl) {
-    items.push({
-      id: crypto.randomUUID(),
-      title: 'Open and inspect the target page',
-      purpose: 'Mirror browser navigation and capture evidence in-session.',
-      ownerAgent: 'browser-agent',
-      status: 'done',
-      dependsOn: [],
-      outputLinks: [],
-      lastUpdate: now()
-    })
-  }
-
-  items.push(
-    {
-      id: crypto.randomUUID(),
-      title: 'Verify plan coverage and artifacts',
-      purpose: 'Check that the outcome is aligned with the active plan.',
-      ownerAgent: 'verification-agent',
-      status: 'done',
-      dependsOn: [],
-      outputLinks: [],
-      lastUpdate: now()
-    },
-    {
-      id: crypto.randomUUID(),
-      title: 'Summarize the result for the user',
-      purpose: 'Return a compact response in the configured language.',
-      ownerAgent: 'summarizer-agent',
-      status: 'done',
-      dependsOn: [],
-      outputLinks: [],
-      lastUpdate: now()
-    }
-  )
-
-  return {
-    id: crypto.randomUUID(),
-    title: request.slice(0, 72).trim() || 'Autopilot case',
-    summary: 'Small-model-first execution plan with bounded delegation, reusable workers, and verification.',
-    revision: 1,
-    createdAt: now(),
-    updatedAt: now(),
-    items
-  }
-}
-
-function buildDelegations(input: {
-  request: string
-  hasUrl: boolean
-  folderImports: FolderImportManifest[]
-}): DelegationRequest[] {
-  const base: DelegationRequest[] = [
-    {
-      id: crypto.randomUUID(),
-      requesterAgentId: 'human',
-      requestedAgentType: 'planner',
-      reason: 'Convert the approved direction into a bounded plan and todo set.',
-      expectedInput: 'Consensus-approved case framing and context pack summary.',
-      expectedOutput: 'Normalized plan and todo list.',
-      estimatedValue: 'high',
-      estimatedCost: 'low',
-      urgency: 'high',
-      canExistingAgentHandleIt: true,
-      status: 'approved',
-      createdAt: now()
-    },
-    {
-      id: crypto.randomUUID(),
-      requesterAgentId: 'human',
-      requestedAgentType: 'verification-agent',
-      reason: 'Verify the outcome against the plan and available evidence before synthesis.',
-      expectedInput: 'Current plan, artifacts, and worker outputs.',
-      expectedOutput: 'Verification report with pass/fail notes.',
-      estimatedValue: 'high',
-      estimatedCost: 'low',
-      urgency: 'medium',
-      canExistingAgentHandleIt: true,
-      status: 'approved',
-      createdAt: now()
-    }
-  ]
-
-  if (input.hasUrl) {
-    base.push({
-      id: crypto.randomUUID(),
-      requesterAgentId: 'human',
-      requestedAgentType: 'browser-agent',
-      reason: 'The task references a URL and needs live browser evidence.',
-      expectedInput: 'Target URL and current session browser state.',
-      expectedOutput: 'Browser summary plus artifacts.',
-      estimatedValue: 'high',
-      estimatedCost: 'medium',
-      urgency: 'high',
-      canExistingAgentHandleIt: true,
-      status: 'approved',
-      createdAt: now()
-    })
-  }
-
-  if (input.folderImports.length > 0) {
-    base.push({
-      id: crypto.randomUUID(),
-      requesterAgentId: 'human',
-      requestedAgentType: 'file-agent',
-      reason: 'The session has imported folders and needs targeted retrieval.',
-      expectedInput: 'Folder manifests and working copy metadata.',
-      expectedOutput: 'Relevant file summary without flooding context.',
-      estimatedValue: 'medium',
-      estimatedCost: 'low',
-      urgency: 'medium',
-      canExistingAgentHandleIt: true,
-      status: 'approved',
-      createdAt: now()
-    })
-  }
-
-  return base
-}
-
-function buildFinalResponse(
-  language: AppSettings['language'],
-  request: string,
-  consensus: ProfileAssessment[],
-  plan: ExecutionPlan,
-  contextDecision: ContextBudgetDecision,
-  browserSummary?: string,
-  folderSummary?: string
-): string {
-  if (language === 'vi') {
-    return [
-      'Human \u0111\u00e3 ho\u00e0n t\u1ea5t v\u00f2ng autopilot hi\u1ec7n t\u1ea1i.',
-      `Y\u00eau c\u1ea7u: ${request}`,
-      `\u0110\u1ed3ng thu\u1eadn: ${consensus.filter((item) => item.agreed).length}/4 profile \u0111\u1ed3ng \u00fd.`,
-      `Context: ${contextDecision.state} v\u1edbi budget l\u00e0m vi\u1ec7c ${contextDecision.workingBudgetTokens.toLocaleString()} tokens.`,
-      browserSummary ? `Browser: ${browserSummary}` : null,
-      folderSummary ? `Workspace: ${folderSummary}` : null,
-      `Plan: ${plan.items.length} m\u1ee5c \u0111\u00e3 \u0111\u01b0\u1ee3c t\u1ea1o v\u00e0 \u0111\u1ed3ng b\u1ed9 v\u00e0o session workspace.`,
-      'To\u00e0n b\u1ed9 state \u0111\u00e3 \u0111\u01b0\u1ee3c ghi v\u00e0o history, plans, todos, runs, browser state, memory, v\u00e0 artifacts c\u1ee7a session.'
-    ].filter(Boolean).join('\n')
-  }
-
-  return [
-    'Human completed the current autopilot cycle.',
-    `Request: ${request}`,
-    `Consensus: ${consensus.filter((item) => item.agreed).length}/4 profiles agreed.`,
-    `Context: ${contextDecision.state} with a working budget of ${contextDecision.workingBudgetTokens.toLocaleString()} tokens.`,
-    browserSummary ? `Browser: ${browserSummary}` : null,
-    folderSummary ? `Workspace: ${folderSummary}` : null,
-    `Plan: ${plan.items.length} items were created and synced into the session workspace.`,
-    'History, plans, todos, runs, browser state, shared memory, and artifacts have been updated for this session.'
-  ].filter(Boolean).join('\n')
-}
-
 export async function runAutopilotCase(input: {
   session: SessionRecord
   request: string
@@ -382,7 +128,7 @@ export async function runAutopilotCase(input: {
     caseState = transitionCaseState(caseState, 'stopped')
     caseState.finalResponse = message || (
       input.settings.language === 'vi'
-        ? 'Autopilot \u0111\u00e3 d\u1eebng theo y\u00eau c\u1ea7u c\u1ee7a user.'
+        ? 'Autopilot đã dừng theo yêu cầu của user.'
         : 'Autopilot stopped at the user request.'
     )
     input.updateCase(caseState)
@@ -432,12 +178,12 @@ export async function runAutopilotCase(input: {
       plan: fallbackPlan,
       todos: [],
       finalMessage: input.settings.language === 'vi'
-        ? 'Session \u0111\u00e3 b\u1ecb ch\u1eb7n v\u00ec model hi\u1ec7n t\u1ea1i kh\u00f4ng \u0111\u1ee7 context cho ki\u1ebfn tr\u00fac autopilot m\u1edbi.'
+        ? 'Session đã bị chặn vì model hiện tại không đủ context cho kiến trúc autopilot mới.'
         : 'The session is blocked because the selected model does not meet the minimum context budget for the new autopilot architecture.'
     }
   }
 
-  const assessments = MAIN_PROFILE_DEFINITIONS.map((profile) => {
+  const assessments: ProfileAssessment[] = MAIN_PROFILE_DEFINITIONS.map((profile) => {
     caseState = updateWorkers(caseState, input.updateCase, profile.id, 'running', 'Review plan direction')
     const assessment = assessProfile(
       profile.id,
@@ -516,7 +262,7 @@ export async function runAutopilotCase(input: {
       plan: buildPlan(input.request, folderImports, false),
       todos: [],
       finalMessage: input.settings.language === 'vi'
-        ? 'Kh\u00f4ng \u0111\u1ea1t ng\u01b0\u1ee1ng \u0111\u1ed3ng thu\u1eadn 3/4 n\u00ean h\u1ec7 th\u1ed1ng d\u1eebng \u1edf b\u01b0\u1edbc refine problem framing.'
+        ? 'Không đạt ngưỡng đồng thuận 3/4 nên hệ thống dừng ở bước refine problem framing.'
         : 'The case stopped at problem framing because it did not reach the 3/4 consensus threshold.'
     }
   }
@@ -656,17 +402,17 @@ export async function runAutopilotCase(input: {
   await waitForExecutionWindow(input.control)
   if (input.control?.isStopped()) return stopRun()
   caseState = updateWorkers(caseState, input.updateCase, 'summarizer-agent', 'running', 'Synthesize final response')
-  const folderSummary = folderImports.length > 0
+  const folderSummaryText = folderImports.length > 0
     ? folderImports.map((item) => `${item.projectType}, ${item.fileCount} files, working copy at ${item.workingCopyPath}`).join(' | ')
     : ''
   const finalMessage = buildFinalResponse(
     input.settings.language,
     input.request,
-    assessments,
+    assessments.map((a) => ({ agreed: a.agreed, displayName: a.displayName })),
     plan,
     contextDecision,
     browserSummary || undefined,
-    folderSummary || undefined
+    folderSummaryText || undefined
   )
   input.emitStep(makeStep({
     workerId: 'summarizer-agent',
