@@ -35,6 +35,10 @@ export function registerModernHandlers(mainWindow: BrowserWindow): void {
     return await sessionStore.loadSession(sessionId, customRoot)
   })
 
+  ipcMain.handle('acnoryx:sessions:delete', async (_, sessionId: string, customRoot?: string) => {
+    return await sessionStore.deleteSession(sessionId, customRoot)
+  })
+
   ipcMain.handle('acnoryx:sessions:appendMessage', async (_, sessionId: string, message: HistoryMessageRecord, customRoot?: string) => {
     return await sessionStore.appendHistoryMessage(sessionId, message, customRoot)
   })

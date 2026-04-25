@@ -131,7 +131,7 @@ export function estimateContextBudget(input: {
   attachmentTokens: number
   extraTokens?: number
 }): ContextBudgetDecision {
-  const workingBudgetTokens = Math.max(2048, capability.recommendedWorkingContextTokens)
+  const workingBudgetTokens = Math.max(2048, input.capability.recommendedWorkingContextTokens)
   const reservedOutputTokens = Math.max(512, Math.floor(workingBudgetTokens * 0.18))
   const reservedToolTokens = Math.max(512, Math.floor(workingBudgetTokens * 0.16))
   const reservedAttachmentTokens = Math.max(256, Math.floor(workingBudgetTokens * 0.12))
@@ -146,7 +146,7 @@ export function estimateContextBudget(input: {
   } else if (estimatedInputTokens > usableBudget) {
     state = estimatedInputTokens > usableBudget + 800 ? 'truncated_safely' : 'compressed'
     reasons.push('History and attachment payloads need compression before execution.')
-  } else if (capability.status === 'limited') {
+  } else if (input.capability.status === 'limited') {
     state = 'compressed'
     reasons.push('Limited model mode keeps packs compressed by default.')
   } else {
@@ -154,7 +154,7 @@ export function estimateContextBudget(input: {
   }
 
   return {
-    modelId: capability.modelId,
+    modelId: input.capability.modelId,
     state,
     estimatedInputTokens,
     workingBudgetTokens,

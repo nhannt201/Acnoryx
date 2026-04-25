@@ -28,6 +28,7 @@ declare global {
         list: (customRoot?: string | null) => Promise<SessionSummary[]>
         create: (settings: AppSettings, customRoot?: string | null) => Promise<SessionSummary>
         load: (sessionId: string, customRoot?: string | null) => Promise<SessionRecord | null>
+        delete: (sessionId: string, customRoot?: string | null) => Promise<boolean>
         appendMessage: (sessionId: string, message: HistoryMessageRecord, customRoot?: string | null) => Promise<HistoryMessageRecord>
         savePlan: (sessionId: string, plan: ExecutionPlan, customRoot?: string | null) => Promise<ExecutionPlan>
         saveTodos: (sessionId: string, todos: PlanItem[], customRoot?: string | null) => Promise<PlanItem[]>

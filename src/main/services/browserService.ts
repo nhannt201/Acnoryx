@@ -1,6 +1,7 @@
 import { BrowserView, app, type BrowserWindow } from 'electron'
 import { randomUUID } from 'crypto'
 import { join } from 'path'
+import { readFile } from 'fs/promises'
 import { chromium, type Browser, type Page } from 'playwright'
 import type {
   BrowserHostBounds,
@@ -242,10 +243,24 @@ class BrowserService {
       try {
         await record.page.reload({ waitUntil: 'domcontentloaded' })
       } catch {
-        record.view.webContents.reload()
+        await new Promise<void>((resolve) => {
+          const done = () => {
+            record.view.webContents.removeListener('did-stop-loading', done)
+            resolve()
+          }
+          record.view.webContents.on('did-stop-loading', done)
+          record.view.webContents.reload()
+        })
       }
     } else {
-      record.view.webContents.reload()
+      await new Promise<void>((resolve) => {
+        const done = () => {
+          record.view.webContents.removeListener('did-stop-loading', done)
+          resolve()
+        }
+        record.view.webContents.on('did-stop-loading', done)
+        record.view.webContents.reload()
+      })
     }
     await this.waitForNavigationIdle(record)
     await this.refreshState(record)
@@ -303,7 +318,7 @@ class BrowserService {
     if (fullPage && record.page) {
       const tmpPath = join(app.getPath('temp'), `acnoryx-${tabId}-${Date.now()}.png`)
       await record.page.screenshot({ path: tmpPath, fullPage: true })
-      buffer = Buffer.from(await record.page.screenshot({ fullPage: true }))
+      buffer = await readFile(tmpPath)
     } else {
       const image = await record.view.webContents.capturePage()
       buffer = image.toPNG()

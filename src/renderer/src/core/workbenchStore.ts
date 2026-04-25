@@ -13,8 +13,6 @@ import type {
 } from '@shared/contracts'
 import { DEFAULT_SETTINGS as BASE_SETTINGS } from '@shared/contracts'
 
-type PanelMode = 'chat_only' | 'chat_browser' | 'chat_terminal' | 'chat_browser_terminal'
-
 interface WorkbenchState {
   settings: AppSettings
   sessions: SessionSummary[]
@@ -25,7 +23,6 @@ interface WorkbenchState {
   browserTabs: BrowserTabState[]
   activeBrowserTabId: string | null
   terminalEntries: Array<{ id: string; command: string; output: string; status: 'running' | 'done' | 'failed'; createdAt: string }>
-  panelMode: PanelMode
   settingsOpen: boolean
   loading: boolean
   isRunning: boolean
@@ -39,7 +36,6 @@ interface WorkbenchState {
   updateStep: (stepId: string, updates: Partial<StreamStep>) => void
   setBrowserTabs: (tabs: BrowserTabState[]) => void
   setActiveBrowserTabId: (tabId: string | null) => void
-  setPanelMode: (mode: PanelMode) => void
   setSettingsOpen: (open: boolean) => void
   setLoading: (loading: boolean) => void
   setRunning: (running: boolean) => void
@@ -70,7 +66,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   browserTabs: [],
   activeBrowserTabId: null,
   terminalEntries: [],
-  panelMode: 'chat_browser_terminal',
   settingsOpen: false,
   loading: false,
   isRunning: false,
@@ -96,7 +91,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     activeBrowserTabId: browserTabs[0]?.id || get().activeBrowserTabId
   }),
   setActiveBrowserTabId: (activeBrowserTabId) => set({ activeBrowserTabId }),
-  setPanelMode: (panelMode) => set({ panelMode }),
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
   setLoading: (loading) => set({ loading }),
   setRunning: (isRunning) => set({ isRunning }),

@@ -7,6 +7,7 @@ import {
   mkdir,
   readdir,
   readFile,
+  rm,
   stat,
   writeFile
 } from 'fs/promises'
@@ -143,19 +144,20 @@ export class SessionStore {
     const sessionRoot = join(root, sessionId)
     if (!existsSync(sessionRoot)) return null
 
-    const summary = await this.readJson<SessionSummary>(join(sessionRoot, '.acnoryx', 'session.json'))
-    const settingsSnapshot = await this.readJson<AppSettings>(join(sessionRoot, '.acnoryx', 'settings.snapshot.json'))
+    const summaryRaw = await this.readJson<SessionSummary | null>(join(sessionRoot, '.acnoryx', 'session.json'))
+    if (!summaryRaw) return null
+    const settingsSnapshot = (await this.readJson<AppSettings | null>(join(sessionRoot, '.acnoryx', 'settings.snapshot.json'))) ?? DEFAULT_SETTINGS
     const history = await this.readHistory(sessionRoot)
     const plan = await this.readJson<ExecutionPlan | null>(join(sessionRoot, '.acnoryx', 'plans', 'active-plan.json'))
-    const todos = await this.readJson<PlanItem[]>(join(sessionRoot, '.acnoryx', 'todos', 'active-todos.json'))
-    const attachments = await this.readJson<AttachmentManifest[]>(join(sessionRoot, '.acnoryx', 'imports', 'attachments.json'))
-    const folderImports = await this.readJson<FolderImportManifest[]>(join(sessionRoot, '.acnoryx', 'imports', 'folders.json'))
-    const browserTabs = await this.readJson<BrowserTabState[]>(join(sessionRoot, '.acnoryx', 'browser', 'tabs.json'))
+    const todos = (await this.readJson<PlanItem[]>(join(sessionRoot, '.acnoryx', 'todos', 'active-todos.json'))) ?? []
+    const attachments = (await this.readJson<AttachmentManifest[]>(join(sessionRoot, '.acnoryx', 'imports', 'attachments.json'))) ?? []
+    const folderImports = (await this.readJson<FolderImportManifest[]>(join(sessionRoot, '.acnoryx', 'imports', 'folders.json'))) ?? []
+    const browserTabs = (await this.readJson<BrowserTabState[]>(join(sessionRoot, '.acnoryx', 'browser', 'tabs.json'))) ?? []
     const elementPicks = await this.readElementPicks(sessionRoot)
     const caseState = await this.findLatestCaseState(sessionRoot)
 
     return {
-      summary,
+      summary: summaryRaw as SessionSummary,
       settingsSnapshot,
       history,
       plan: plan || undefined,
@@ -166,6 +168,14 @@ export class SessionStore {
       browserTabs,
       elementPicks
     }
+  }
+
+  async deleteSession(sessionId: string, customRoot?: string): Promise<boolean> {
+    const root = await this.ensureRoot(customRoot)
+    const sessionRoot = join(root, sessionId)
+    if (!existsSync(sessionRoot)) return false
+    await rm(sessionRoot, { recursive: true, force: true })
+    return true
   }
 
   async appendHistoryMessage(

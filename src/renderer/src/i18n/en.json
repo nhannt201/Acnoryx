@@ -229,11 +229,74 @@
     "memory": "Memory",
     "noMemory": "No saved memory"
   },
-  "languages": {
-    "en": "English",
-    "vi": "Tiếng Việt"
+  "workbench": {
+    "localAutopilot": "Local autopilot",
+    "newSession": "New session",
+    "deleteSession": "Delete session",
+    "deleteSessionConfirm": "Delete this chat session?",
+    "loadingWorkspace": "Loading workspace...",
+    "toggleSidebar": "Toggle sidebar",
+    "switchLanguage": "Switch language",
+    "composerPlaceholder": "Give Human supervisor a task...",
+    "runAutopilot": "Run autopilot"
   },
-  "attachFolder": "Attach folder",
-  "openWorkspaceFolder": "Open workspace folder",
-  "changeRootDir": "Change folder"
+  "settings.ui": {
+    "interface": "Interface",
+    "languageOutput": "Language output",
+    "compactUi": "Compact UI",
+    "autopilotDefaultOn": "Autopilot default on",
+    "fullAccessDefault": "Full access default",
+    "provider": "Provider",
+    "base_url": "Base URL",
+    "model": "Model",
+    "loadingModels": "Loading models...",
+    "selectModel": "Select model",
+    "browserAndRuntime": "Browser and runtime",
+    "autoAttachCurrentPage": "Auto-attach current page after browser tasks",
+    "preferFullPageScreenshots": "Prefer full-page screenshots",
+    "browserConsoleCapture": "Browser console capture",
+    "browserNetworkCapture": "Browser network capture",
+    "workspaceRootPath": "Workspace root path",
+    "sessionRetentionDays": "Session retention (days)",
+    "memorySummarization": "Memory summarization",
+    "terminalLineLimit": "Terminal line limit",
+    "mainProfiles": "Main profiles",
+    "displayName": "Display name",
+    "profileDisplayNames": {
+      "default": "Default display name",
+      "browser": "Browser display name",
+      "human": "Human supervisor display name",
+      "autopilot": "Autopilot display name"
+    },
+    "capabilityStatus": {
+      "supported": "Supported",
+      "unsupported": "Unsupported",
+      "experimental": "Experimental"
+    },
+    "noCapabilityLoaded": "No capability loaded.",
+    "close": "Close",
+    "save": "Save"
+  },
+  "status": {
+    "running": "Running",
+    "done": "Done",
+    "failed": "Failed",
+    "retrying": "Retrying",
+    "pending": "Pending"
+  },
+  "lifecycle": {
+    "created": "Created",
+    "idle": "Idle",
+    "assigned": "Assigned",
+    "running": "Running",
+    "waiting": "Waiting",
+    "blocked": "Blocked",
+    "completed": "Completed",
+    "failed": "Failed",
+    "retired": "Retired"
+  },
+  "assessment": {
+    "agreed": "Agreed",
+    "review": "Review needed"
+  }
 }

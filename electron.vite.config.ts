@@ -26,6 +26,7 @@ export default defineConfig({
   },
   renderer: {
     resolve: {
+      extensions: ['.ts', '.tsx', '.js', '.jsx'],
       alias: {
         '@': resolve('src/renderer/src'),
         '@shared': resolve('src/shared')

@@ -26,6 +26,7 @@ const acnoryx = {
     list: (customRoot?: string | null) => ipcRenderer.invoke('acnoryx:sessions:list', customRoot),
     create: (settings: AppSettings, customRoot?: string | null) => ipcRenderer.invoke('acnoryx:sessions:create', settings, customRoot),
     load: (sessionId: string, customRoot?: string | null) => ipcRenderer.invoke('acnoryx:sessions:load', sessionId, customRoot),
+    delete: (sessionId: string, customRoot?: string | null) => ipcRenderer.invoke('acnoryx:sessions:delete', sessionId, customRoot),
     appendMessage: (sessionId: string, message: HistoryMessageRecord, customRoot?: string | null) =>
       ipcRenderer.invoke('acnoryx:sessions:appendMessage', sessionId, message, customRoot),
     savePlan: (sessionId: string, plan: ExecutionPlan, customRoot?: string | null) =>

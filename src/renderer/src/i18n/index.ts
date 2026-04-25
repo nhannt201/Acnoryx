@@ -17,4 +17,7 @@ i18n.use(initReactI18next).init({
   }
 })
 
+// Expose i18n on window for tLang helper (used in localize.ts)
+;(window as unknown as Record<string, unknown>).i18n = i18n
+
 export default i18n

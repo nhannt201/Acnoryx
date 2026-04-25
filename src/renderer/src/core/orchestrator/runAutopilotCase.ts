@@ -309,14 +309,14 @@ function buildFinalResponse(
 ): string {
   if (language === 'vi') {
     return [
-      'Human da hoan tat vong autopilot hien tai.',
-      `Yeu cau: ${request}`,
-      `Dong thuan: ${consensus.filter((item) => item.agreed).length}/4 profile dong y.`,
-      `Context: ${contextDecision.state} voi budget lam viec ${contextDecision.workingBudgetTokens.toLocaleString()} tokens.`,
+      'Human \u0111\u00e3 ho\u00e0n t\u1ea5t v\u00f2ng autopilot hi\u1ec7n t\u1ea1i.',
+      `Y\u00eau c\u1ea7u: ${request}`,
+      `\u0110\u1ed3ng thu\u1eadn: ${consensus.filter((item) => item.agreed).length}/4 profile \u0111\u1ed3ng \u00fd.`,
+      `Context: ${contextDecision.state} v\u1edbi budget l\u00e0m vi\u1ec7c ${contextDecision.workingBudgetTokens.toLocaleString()} tokens.`,
       browserSummary ? `Browser: ${browserSummary}` : null,
       folderSummary ? `Workspace: ${folderSummary}` : null,
-      `Plan: ${plan.items.length} muc da duoc tao va dong bo vao session workspace.`,
-      'Toan bo state da duoc ghi vao history, plans, todos, runs, browser state, memory, va artifacts cua session.'
+      `Plan: ${plan.items.length} m\u1ee5c \u0111\u00e3 \u0111\u01b0\u1ee3c t\u1ea1o v\u00e0 \u0111\u1ed3ng b\u1ed9 v\u00e0o session workspace.`,
+      'To\u00e0n b\u1ed9 state \u0111\u00e3 \u0111\u01b0\u1ee3c ghi v\u00e0o history, plans, todos, runs, browser state, memory, v\u00e0 artifacts c\u1ee7a session.'
     ].filter(Boolean).join('\n')
   }
 
@@ -382,7 +382,7 @@ export async function runAutopilotCase(input: {
     caseState = transitionCaseState(caseState, 'stopped')
     caseState.finalResponse = message || (
       input.settings.language === 'vi'
-        ? 'Autopilot da dung theo yeu cau cua user.'
+        ? 'Autopilot \u0111\u00e3 d\u1eebng theo y\u00eau c\u1ea7u c\u1ee7a user.'
         : 'Autopilot stopped at the user request.'
     )
     input.updateCase(caseState)
@@ -432,7 +432,7 @@ export async function runAutopilotCase(input: {
       plan: fallbackPlan,
       todos: [],
       finalMessage: input.settings.language === 'vi'
-        ? 'Session da bi chan vi model hien tai khong du context cho kien truc autopilot moi.'
+        ? 'Session \u0111\u00e3 b\u1ecb ch\u1eb7n v\u00ec model hi\u1ec7n t\u1ea1i kh\u00f4ng \u0111\u1ee7 context cho ki\u1ebfn tr\u00fac autopilot m\u1edbi.'
         : 'The session is blocked because the selected model does not meet the minimum context budget for the new autopilot architecture.'
     }
   }
@@ -516,7 +516,7 @@ export async function runAutopilotCase(input: {
       plan: buildPlan(input.request, folderImports, false),
       todos: [],
       finalMessage: input.settings.language === 'vi'
-        ? 'Khong dat nguong dong thuan 3/4 nen he thong dung o buoc refine problem framing.'
+        ? 'Kh\u00f4ng \u0111\u1ea1t ng\u01b0\u1ee1ng \u0111\u1ed3ng thu\u1eadn 3/4 n\u00ean h\u1ec7 th\u1ed1ng d\u1eebng \u1edf b\u01b0\u1edbc refine problem framing.'
         : 'The case stopped at problem framing because it did not reach the 3/4 consensus threshold.'
     }
   }
