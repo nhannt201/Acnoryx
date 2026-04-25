@@ -25,3 +25,17 @@ storybook-static/
 .vscode/
 *.swp
 *.swo
+
+# Dev artifacts
+.playwright-mcp/
+logs/
+tsconfig.tsbuildinfo
+*.log
+
+# Screenshots / temp files
+*.png
+*.jpg
+*.jpeg
+
+# Claude Code local settings (contains API keys)
+.claude/settings.local.json

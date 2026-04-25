@@ -543,6 +543,7 @@ export function WorkspaceApp() {
                     autopilotControlRef.current.paused = nextPaused
                     setIsPaused(nextPaused)
                   }}
+                  title={tLang('workbench.togglePause')}
                 >
                   {isPaused ? <Play size={14} /> : <Pause size={14} />}
                 </button>
@@ -555,6 +556,7 @@ export function WorkspaceApp() {
                     autopilotControlRef.current.paused = false
                     setIsPaused(false)
                   }}
+                  title={tLang('workbench.stopAutopilot')}
                 >
                   <Square size={14} />
                 </button>
@@ -616,14 +618,13 @@ export function WorkspaceApp() {
                   />
                   <div className={styles.composerFooter}>
                     <div className={styles.composerActions}>
-                      <button className={styles.iconButton} onClick={() => void attachFiles()} type="button"><ImageIcon size={14} /></button>
-                      <button className={styles.iconButton} onClick={() => void attachFolder()} type="button"><FolderPlus size={14} /></button>
+                      <button className={styles.iconButton} onClick={() => void attachFiles()} type="button" title="Attach files"><ImageIcon size={14} /></button>
+                      <button className={styles.iconButton} onClick={() => void attachFolder()} type="button" title="Attach folder"><FolderPlus size={14} /></button>
                       <button
                         className={styles.iconButton}
                         type="button"
                         onClick={() => setBrowserOpen((current) => !current)}
                         title={browserOpen ? tLang(settings.language, 'Ẩn panel browser', 'Hide browser panel') : tLang(settings.language, 'Hiện panel browser', 'Show browser panel')}
-                        aria-label={browserOpen ? tLang(settings.language, 'Ẩn panel browser', 'Hide browser panel') : tLang(settings.language, 'Hiện panel browser', 'Show browser panel')}
                       >
                         <Globe size={14} />
                       </button>
@@ -632,7 +633,6 @@ export function WorkspaceApp() {
                         type="button"
                         onClick={() => setTerminalOpen((current) => !current)}
                         title={terminalOpen ? tLang(settings.language, 'Ẩn panel terminal', 'Hide terminal panel') : tLang(settings.language, 'Hiện panel terminal', 'Show terminal panel')}
-                        aria-label={terminalOpen ? tLang(settings.language, 'Ẩn panel terminal', 'Hide terminal panel') : tLang(settings.language, 'Hiện panel terminal', 'Show terminal panel')}
                       >
                         <Terminal size={14} />
                       </button>

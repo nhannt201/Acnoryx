@@ -1,0 +1,74 @@
+.feedbackContainer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+}
+
+.profileNode {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: var(--color-background-secondary);
+  color: var(--color-foreground);
+  font-size: 13px;
+}
+
+.profileNode.human {
+  border: 2px solid var(--color-accent);
+}
+
+.profileNode.profile {
+  opacity: 0.85;
+}
+
+.nodeName {
+  white-space: nowrap;
+}
+
+.feedbackRow {
+  display: flex;
+  justify-content: center;
+}
+
+.feedbackBubble {
+  padding: 4px 12px;
+  border-radius: 12px;
+  font-size: 12px;
+  background: var(--color-success);
+  color: #fff;
+}
+
+.agreed {
+  background: var(--color-success);
+}
+
+.consensusLine {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px;
+}
+
+.consensusDot {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--color-success);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+}
+
+.consensusDot.first {
+  border-radius: 50% 0 0 50%;
+}
+
+.consensusDot.last {
+  border-radius: 0 50% 50% 0;
+}

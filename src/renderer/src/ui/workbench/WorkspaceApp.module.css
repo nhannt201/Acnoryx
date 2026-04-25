@@ -1,14 +1,12 @@
+/* ===== Shell & Layout ===== */
 .shell {
   display: flex;
   flex-direction: column;
   min-height: 100vh;
   padding-top: var(--titlebar-height, 36px);
-  background:
-    radial-gradient(circle at top left, rgba(43, 144, 227, 0.14), transparent 28%),
-    radial-gradient(circle at bottom right, rgba(88, 86, 214, 0.08), transparent 24%),
-    linear-gradient(180deg, #f4f7fb 0%, #e9eef5 100%);
+  background: linear-gradient(180deg, #f8fafc 0%, #eef2f7 100%);
   color: #0f172a;
-  font-size: 13px;
+  font-size: 12.5px;
 }
 
 .rootPanels {
@@ -16,6 +14,7 @@
   min-height: 0;
 }
 
+/* ===== Panels (shared min-height) ===== */
 .sidebar,
 .workspace,
 .chatColumn,
@@ -30,18 +29,20 @@
   min-height: 0;
 }
 
+
+/* ===== Sidebar ===== */
 .sidebar {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 12px 10px;
-  background: rgba(255, 255, 255, 0.78);
+  gap: 5px;
+  padding: 8px 6px;
+  background: rgba(255, 255, 255, 0.7);
   backdrop-filter: blur(18px);
   height: 100%;
 }
 
 .sidebarCollapsed {
-  padding: 12px 8px;
+  padding: 6px 3px;
 }
 
 .sidebarCollapsed .sessionList {
@@ -53,14 +54,15 @@
 .sidebarCollapsed .sessionItemMain {
   display: flex;
   justify-content: center;
-  padding: 10px 4px;
+  padding: 5px;
 }
 
 .sidebarCollapsed .primaryButton {
   width: 100%;
-  padding-inline: 8px;
+  padding-inline: 6px;
 }
 
+/* ===== Shared layout helpers ===== */
 .sidebarTop,
 .workspaceHeader,
 .workspaceHeaderControls,
@@ -81,9 +83,10 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
 }
 
+/* ===== Buttons & Logo ===== */
 .logoButton,
 .iconButton,
 .primaryButton,
@@ -91,11 +94,11 @@
 .sessionItem,
 .browserTab,
 .stepSummary {
-  border: 1px solid rgba(100, 116, 139, 0.14);
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.82);
+  border: 1px solid rgba(100, 116, 139, 0.12);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.8);
   color: inherit;
-  transition: background 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
 }
 
 .logoButton,
@@ -105,11 +108,38 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  padding: 8px 10px;
+  gap: 6px;
+  padding: 5px 7px;
   cursor: pointer;
 }
 
+/* Logo specific */
+.logoMark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+}
+
+.logoTextBlock {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.2;
+}
+
+.logoTextBlock strong {
+  font-size: 13px;
+  letter-spacing: -0.02em;
+}
+
+.logoTextBlock small {
+  font-size: 9.5px;
+  color: #64748b;
+}
+
+/* Hover states */
 .logoButton:hover,
 .iconButton:hover,
 .primaryButton:hover,
@@ -117,10 +147,11 @@
 .sessionItem:hover,
 .browserTab:hover,
 .stepSummary:hover {
-  background: rgba(255, 255, 255, 0.96);
-  border-color: rgba(100, 116, 139, 0.24);
+  background: rgba(255, 255, 255, 0.94);
+  border-color: rgba(100, 116, 139, 0.2);
 }
 
+/* Disabled */
 .iconButton:disabled,
 .primaryButton:disabled,
 .secondaryButton:disabled {
@@ -128,15 +159,22 @@
   cursor: not-allowed;
 }
 
+/* Primary button (send/run) */
 .primaryButton {
-  background: #2b90e3;
-  color: #f8fafc;
+  background: #3b82f6;
+  color: #ffffff;
+  border-color: transparent;
+}
+
+.primaryButton:hover:not(:disabled) {
+  background: #2563eb;
 }
 
 .secondaryButton {
-  background: rgba(248, 250, 252, 0.92);
+  background: rgba(248, 250, 252, 0.9);
 }
 
+/* ===== Lists & Overflows ===== */
 .sessionList,
 .timeline,
 .todoPanel,
@@ -145,59 +183,86 @@
   overflow: auto;
 }
 
+/* ===== Session Items ===== */
 .sessionItem {
   width: 100%;
   padding: 0;
   text-align: left;
   display: flex;
-  align-items: stretch;
+  align-items: center;
   overflow: hidden;
 }
 
 .sessionItemMain {
-  display: block;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
   width: 100%;
   text-align: left;
   border: 0;
   background: transparent;
   color: inherit;
   cursor: pointer;
-  padding: 10px;
+  padding: 7px 8px;
+  gap: 3px;
+}
+
+.sessionItemTitle {
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.sessionItemMeta {
+  display: flex;
+  gap: 5px;
+  font-size: 9.5px;
+  color: #94a3b8;
 }
 
 .sessionDeleteButton {
-  display: inline-flex;
+  display: none;
   align-items: center;
   justify-content: center;
-  width: 28px;
+  width: 20px;
+  height: 20px;
   border: 0;
   background: transparent;
-  color: #64748b;
+  color: #94a3b8;
   cursor: pointer;
+  flex-shrink: 0;
 }
 
-.sessionDeleteButton:hover {
-  color: #dc2626;
+.sessionItem:hover .sessionDeleteButton {
+  display: inline-flex;
 }
 
 .sessionItemCollapsedDot {
-  width: 8px;
-  height: 8px;
-  border-radius: 999px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
   background: currentColor;
   opacity: 0.8;
 }
 
+/* Active session / tab */
 .sessionItemActive,
 .browserTabActive {
-  background: #2b90e3;
-  color: #f8fafc;
+  background: #3b82f6;
+  color: #ffffff;
 }
 
 .sessionItemActive .sessionDeleteButton {
-  color: #e2e8f0;
+  color: #93c5fd;
 }
 
+.sessionItemActive .sessionDeleteButton:hover {
+  color: #fecaca;
+}
+
+/* ===== Typography ===== */
 .sessionItemTitle,
 .todoTitle,
 .panelTitle,
@@ -216,27 +281,30 @@
 .profileChipMeta,
 .capabilityMeta,
 .overviewLabel {
-  font-size: 11px;
-  color: #475569;
+  font-size: 10px;
+  color: #64748b;
 }
 
+/* ===== Workspace ===== */
 .workspace {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 12px;
+  gap: 8px;
+  padding: 8px;
   height: 100%;
   min-height: 0;
+  overflow: hidden;
 }
 
 .workspaceHeaderTitle {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 
+/* Remove excessive right padding */
 .workspaceHeader {
-  padding-right: 132px;
+  padding-right: 0;
 }
 
 .mainPanels,
@@ -245,48 +313,40 @@
   min-height: 0;
 }
 
-.chatColumn,
-.browserPanel,
-.terminalPanel {
+/* ===== Chat Column ===== */
+.chatColumn {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 14px;
+  gap: 8px;
+  padding: 10px;
   height: 100%;
+  overflow: hidden;
 }
 
 .chatFlow {
-  flex: 1;
+  flex: 1 1 auto;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
+  overflow: hidden;
 }
 
-.chatColumn {
-  gap: 12px;
-  padding: 16px;
-  background: rgba(255, 255, 255, 0.74);
-  backdrop-filter: blur(18px);
-  border: 1px solid rgba(100, 116, 139, 0.12);
-  border-radius: 20px;
-  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.08);
-}
-
+/* ===== Inline Drawers (browser/terminal) ===== */
 .inlineDrawer {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  border: 1px solid rgba(100, 116, 139, 0.12);
-  border-radius: 16px;
-  background: rgba(255, 255, 255, 0.92);
+  gap: 6px;
+  border: 1px solid rgba(100, 116, 139, 0.1);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.88);
   overflow: hidden;
-  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.06);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.04);
 }
 
 .inlineDrawer .browserPanel,
 .inlineDrawer .terminalPanel {
-  padding: 12px;
+  padding: 8px;
   border: 0;
   box-shadow: none;
   background: transparent;
@@ -297,6 +357,7 @@
   min-height: 0;
 }
 
+/* ===== Cards & Panels (shared styling) ===== */
 .overviewCard,
 .timeline,
 .todoPanel,
@@ -305,48 +366,54 @@
 .terminalPanel,
 .composer,
 .modal {
-  border: 1px solid rgba(100, 116, 139, 0.12);
-  border-radius: 16px;
-  background: rgba(255, 255, 255, 0.9);
-  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.06);
+  border: 1px solid rgba(100, 116, 139, 0.1);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.88);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.04);
 }
 
+/* Compact padding for inner panels */
 .overviewCard,
 .timeline,
 .todoPanel,
-.importsPanel,
-.composer {
-  padding: 14px;
+.importsPanel {
+  padding: 8px;
 }
 
+.composer {
+  padding: 8px;
+}
+
+/* ===== Grids ===== */
 .settingsGrid,
 .folderGrid {
   display: grid;
-  gap: 10px;
+  gap: 8px;
 }
 
 .overviewMetrics {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
+  gap: 8px;
 }
 
 .profileRail {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
+  gap: 8px;
 }
 
+/* ===== Chips & Cards ===== */
 .profileChip,
 .terminalEntry,
 .pickCard,
 .capabilityBox,
 .folderCard,
 .browserDebugCard {
-  border: 1px solid rgba(100, 116, 139, 0.12);
-  border-radius: 14px;
-  padding: 10px 11px;
-  background: rgba(248, 250, 252, 0.78);
+  border: 1px solid rgba(100, 116, 139, 0.1);
+  border-radius: 10px;
+  padding: 8px 9px;
+  background: rgba(248, 250, 252, 0.7);
 }
 
 .profileChipHeader,
@@ -354,47 +421,29 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
 }
 
 .overviewRowCompact {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
 }
 
-.logoMark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-}
-
-.logoTextBlock {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  line-height: 1.1;
-}
-
-.logoTextBlock small {
-  font-size: 10px;
-  color: #52718d;
-}
-
+/* ===== Pills & Chips ===== */
 .overviewPill,
 .attachmentChip,
 .artifactChip {
   display: inline-flex;
   align-items: center;
-  padding: 4px 8px;
+  padding: 3px 7px;
   border-radius: 999px;
-  font-size: 11px;
-  background: rgba(15, 23, 42, 0.08);
+  font-size: 10px;
+  background: rgba(15, 23, 42, 0.06);
 }
 
+/* ===== Context & Validation ===== */
 .contextSummary,
 .validationBox,
 .importsPanel,
@@ -402,58 +451,61 @@
 .browserDebugCard {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 
 .validationLine {
-  font-size: 11px;
-  color: #475569;
+  font-size: 10px;
+  color: #64748b;
 }
 
+/* ===== Timeline ===== */
 .timeline {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 14px;
-  background: linear-gradient(180deg, rgba(248, 250, 252, 0.9), rgba(255, 255, 255, 0.96));
+  gap: 8px;
+  padding: 8px;
+  background: linear-gradient(180deg, rgba(248, 250, 252, 0.85), rgba(255, 255, 255, 0.92));
   overflow: auto;
 }
 
+/* ===== Messages ===== */
 .message {
   max-width: 88%;
-  padding: 12px 14px;
-  border-radius: 18px;
+  padding: 8px 12px;
+  border-radius: 14px;
   line-height: 1.45;
-  font-size: 13px;
-  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.05);
+  font-size: 12.5px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
 }
 
 .messageUser {
   align-self: flex-end;
-  background: linear-gradient(135deg, #17202a, #0f172a);
+  background: linear-gradient(135deg, #1e293b, #0f172a);
   color: #f8fafc;
 }
 
 .messageAssistant {
   align-self: flex-start;
-  background: rgba(255, 255, 255, 0.96);
+  background: rgba(255, 255, 255, 0.94);
 }
 
 .messageRole {
-  font-size: 10px;
+  font-size: 9px;
   text-transform: uppercase;
   opacity: 0.6;
-  margin-bottom: 6px;
+  margin-bottom: 4px;
 }
 
 .messageBody {
   white-space: pre-wrap;
 }
 
+/* ===== Step Stream ===== */
 .stepStream {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 
 .stepSummary {
@@ -461,8 +513,8 @@
   display: grid;
   grid-template-columns: 18px 1fr auto auto;
   align-items: center;
-  gap: 8px;
-  padding: 10px;
+  gap: 6px;
+  padding: 7px;
   text-align: left;
   cursor: pointer;
 }
@@ -475,21 +527,21 @@
 
 .stepStatus,
 .stepArrow {
-  font-size: 11px;
-  color: #475569;
+  font-size: 10px;
+  color: #64748b;
 }
 
 .stepDetail {
-  margin-top: 6px;
-  padding: 10px;
-  border-left: 2px solid rgba(100, 116, 139, 0.18);
-  background: rgba(248, 250, 252, 0.65);
-  border-radius: 0 12px 12px 0;
+  margin-top: 4px;
+  padding: 7px;
+  border-left: 2px solid rgba(100, 116, 139, 0.15);
+  background: rgba(248, 250, 252, 0.6);
+  border-radius: 0 10px 10px 0;
 }
 
 .stepTitle {
   font-weight: 600;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
 }
 
 .stepDetailText,
@@ -498,11 +550,12 @@
   white-space: pre-wrap;
   word-break: break-word;
   font-family: "IBM Plex Mono", Consolas, monospace;
-  font-size: 11px;
+  font-size: 10.5px;
 }
 
+/* ===== Todo Items ===== */
 .todoItem {
-  padding: 10px 0;
+  padding: 7px 0;
   border-bottom: 1px solid rgba(100, 116, 139, 0.08);
 }
 
@@ -510,56 +563,69 @@
   border-bottom: 0;
 }
 
+/* ===== Inputs & Textareas ===== */
 .inlineInput,
 .composerInput,
 .field input,
 .field select,
 .field textarea {
   width: 100%;
-  border: 1px solid rgba(100, 116, 139, 0.18);
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.92);
-  padding: 10px 12px;
+  border: 1px solid rgba(100, 116, 139, 0.15);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.9);
+  padding: 7px 9px;
   color: inherit;
 }
 
+.inlineInput:focus,
+.composerInput:focus,
+.field input:focus,
+.field select:focus,
+.field textarea:focus {
+  outline: none;
+  border-color: #3b82f6;
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.1);
+}
+
 .composerInput {
-  min-height: 110px;
+  min-height: 70px;
   resize: vertical;
 }
 
+/* ===== Attachment & Browser Tabs ===== */
 .attachmentRow,
 .artifactList,
 .browserTabs {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
 }
 
 .browserToolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 
 .browserToolbar .inlineInput {
-  flex: 1 1 260px;
+  flex: 1 1 240px;
 }
 
 .browserTab {
-  padding: 6px 10px;
-  font-size: 11px;
+  padding: 5px 8px;
+  font-size: 10.5px;
   cursor: pointer;
 }
 
+/* ===== Browser Viewport ===== */
 .browserViewport {
   position: relative;
   flex: 1;
-  min-height: 240px;
-  border-radius: 12px;
-  border: 1px solid rgba(100, 116, 139, 0.12);
-  background: rgba(248, 250, 252, 0.45);
+  min-height: 200px;
+  border-radius: 10px;
+  border: 1px solid rgba(100, 116, 139, 0.1);
+  background: rgba(248, 250, 252, 0.4);
   overflow: auto;
 }
 
@@ -575,38 +641,38 @@
 
 .browserOverlay {
   position: absolute;
-  border: 1px solid rgba(15, 23, 42, 0.9);
-  background: rgba(15, 23, 42, 0.08);
+  border: 1px solid rgba(15, 23, 42, 0.8);
+  background: rgba(15, 23, 42, 0.06);
   pointer-events: none;
 }
 
 .browserPickHint {
   position: absolute;
-  left: 12px;
-  right: 12px;
-  bottom: 12px;
-  padding: 8px 10px;
-  border-radius: 10px;
-  background: rgba(15, 23, 42, 0.8);
+  left: 10px;
+  right: 10px;
+  bottom: 10px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.75);
   color: #f8fafc;
-  font-size: 11px;
+  font-size: 10px;
 }
 
 .browserHostHint {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 12px;
-  color: #475569;
-  font-size: 11px;
+  gap: 5px;
+  padding: 10px;
+  color: #64748b;
+  font-size: 10.5px;
 }
 
 .browserEmpty {
   display: grid;
   place-items: center;
-  min-height: 260px;
-  padding: 24px;
-  color: #64748b;
+  min-height: 220px;
+  padding: 20px;
+  color: #94a3b8;
   text-align: center;
 }
 
@@ -615,52 +681,60 @@
 }
 
 .pickCardText {
-  font-size: 12px;
+  font-size: 11.5px;
   line-height: 1.5;
 }
 
 .folderGrid {
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
 }
 
 .folderCardMeta {
   display: flex;
-  gap: 10px;
-}
-
-.terminalOutput {
-  display: flex;
-  flex-direction: column;
   gap: 8px;
 }
 
+/* ===== Terminal ===== */
+.terminalOutput {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
 .terminalCommand {
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
 }
 
+/* ===== Composer (bottom input area) ===== */
 .composer {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 7px;
+  border-radius: 12px;
+  padding: 8px;
+}
+
+.inlineDrawer + .composer,
+.composer:last-child {
   margin-top: auto;
-  position: sticky;
-  bottom: 0;
-  background: rgba(255, 255, 255, 0.96);
-  backdrop-filter: blur(16px);
 }
 
 .composerFooter {
-  flex-wrap: wrap;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .contextPressure {
-  font-size: 11px;
-  color: #475569;
+  font-size: 10px;
+  color: #94a3b8;
 }
 
+/* ===== Resize Handle ===== */
 .resizeHandle {
-  width: 6px;
+  width: 5px;
   background: transparent;
   position: relative;
 }
@@ -671,45 +745,51 @@
   inset: 0;
   margin: auto;
   width: 2px;
-  height: 28px;
+  height: 24px;
   border-radius: 999px;
-  background: rgba(100, 116, 139, 0.2);
+  background: rgba(100, 116, 139, 0.15);
 }
 
+.resizeHandle:hover::after {
+  background: rgba(59, 130, 246, 0.3);
+}
+
+/* ===== Modal ===== */
 .modalBackdrop {
   position: fixed;
   inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px;
-  background: rgba(15, 23, 42, 0.26);
+  padding: 20px;
+  background: rgba(15, 23, 42, 0.2);
   backdrop-filter: blur(2px);
 }
 
 .modal {
-  width: min(920px, 100%);
-  max-height: calc(100vh - 48px);
+  width: min(860px, 100%);
+  max-height: calc(100vh - 40px);
   overflow: auto;
-  padding: 16px;
+  padding: 14px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
   background: #ffffff;
 }
 
+/* ===== Settings ===== */
 .settingsSection {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .sectionTitle {
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: #334155;
+  color: #475569;
 }
 
 .settingsGrid {
@@ -720,30 +800,31 @@
 .fieldCheckbox {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  font-size: 12px;
+  gap: 5px;
+  font-size: 11.5px;
 }
 
 .fieldCheckbox {
   flex-direction: row;
   align-items: center;
-  padding: 12px;
-  border: 1px solid rgba(100, 116, 139, 0.12);
-  border-radius: 12px;
-  background: rgba(248, 250, 252, 0.7);
+  padding: 10px;
+  border: 1px solid rgba(100, 116, 139, 0.1);
+  border-radius: 10px;
+  background: rgba(248, 250, 252, 0.65);
 }
 
+/* ===== Empty / Loading States ===== */
 .emptyHint {
-  color: #64748b;
-  font-size: 12px;
+  color: #94a3b8;
+  font-size: 11px;
 }
 
 .loadingScreen {
   min-height: 100vh;
   display: grid;
   place-items: center;
-  gap: 10px;
-  background: linear-gradient(180deg, #f4f7fb 0%, #edf2f7 100%);
+  gap: 8px;
+  background: linear-gradient(180deg, #f8fafc 0%, #eef2f7 100%);
 }
 
 .spin {
@@ -756,9 +837,10 @@
   }
 }
 
+/* ===== Responsive ===== */
 @media (max-width: 1100px) {
   .workspaceHeader {
-    padding-right: 96px;
+    padding-right: 80px;
   }
 
   .settingsGrid,
@@ -767,5 +849,4 @@
   .folderGrid {
     grid-template-columns: 1fr;
   }
-
 }
