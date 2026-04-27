@@ -130,8 +130,8 @@ export function SettingsModal({
             <label className={styles.field}>
               <span>{wt('languageOutput')}</span>
               <select value={draft.language} onChange={(event) => setDraft({ ...draft, language: event.target.value as AppSettings['language'] })}>
-                <option value="vi">Tiếng Việt</option>
-                <option value="en">English</option>
+                <option value="vi">{t('languages.vi', 'Tiếng Việt')}</option>
+                <option value="en">{t('languages.en', 'English')}</option>
               </select>
             </label>
             <label className={styles.fieldCheckbox}>
@@ -174,12 +174,12 @@ export function SettingsModal({
                   })
                 }}
               >
-                <option value="ollama">Ollama</option>
-                <option value="lmstudio">LM Studio</option>
+                <option value="ollama">{t('providers.ollama', 'Ollama')}</option>
+                <option value="lmstudio">{t('providers.lmstudio', 'LM Studio')}</option>
               </select>
             </label>
             <label className={styles.field}>
-              <span>{t('settings.baseUrl', 'Base URL')}</span>
+              <span>{wt('base_url')}</span>
               <input
                 value={draft.modelSelection.baseUrl}
                 onChange={(event) => setDraft({
@@ -193,7 +193,7 @@ export function SettingsModal({
               />
             </label>
             <label className={styles.field}>
-              <span>{t('settings.model', 'Model')}</span>
+              <span>{wt('model')}</span>
               <select
                 value={draft.modelSelection.modelId}
                 onChange={(event) => setDraft({
@@ -211,7 +211,7 @@ export function SettingsModal({
                     value={model.name}
                     disabled={model.capability?.status === 'unsupported'}
                   >
-                    {`${model.name} · ${capabilityLabel(model.capability)} · ${model.capability?.maxContextTokens || 0} ctx · tools ${model.capability?.supportsToolUse ? 'yes' : 'no'} · files ${model.capability?.supportsNativeFileAttachments ? 'native' : 'preprocess'} · vision ${model.capability?.supportsVision ? 'yes' : 'no'}`}
+                    {`${model.name} · ${capabilityLabel(model.capability, draft.language)} · ${model.capability?.maxContextTokens || 0} ctx · tools ${model.capability?.supportsToolUse ? 'yes' : 'no'} · files ${model.capability?.supportsNativeFileAttachments ? 'native' : 'preprocess'} · vision ${model.capability?.supportsVision ? 'yes' : 'no'}`}
                   </option>
                 ))}
               </select>
@@ -249,9 +249,9 @@ export function SettingsModal({
             <label className={styles.field}>
               <span>{wt('memorySummarization')}</span>
               <select value={draft.memorySummarizationPolicy} onChange={(event) => setDraft({ ...draft, memorySummarizationPolicy: event.target.value as AppSettings['memorySummarizationPolicy'] })}>
-                <option value="light">Light</option>
-                <option value="balanced">Balanced</option>
-                <option value="aggressive">Aggressive</option>
+                <option value="light">{t('settings.ui.summarizationPolicies.light', 'Light')}</option>
+                <option value="balanced">{t('settings.ui.summarizationPolicies.balanced', 'Balanced')}</option>
+                <option value="aggressive">{t('settings.ui.summarizationPolicies.aggressive', 'Aggressive')}</option>
               </select>
             </label>
             <label className={styles.field}>
@@ -283,10 +283,10 @@ export function SettingsModal({
         </div>
 
         <div className={styles.capabilityBox}>
-          <div className={styles.capabilityStatus}>{capabilityLabel(selectedCapability)}</div>
+          <div className={styles.capabilityStatus}>{capabilityLabel(selectedCapability, draft.language)}</div>
           <div className={styles.capabilityMeta}>
             {selectedCapability
-              ? `${providerLabel(draft.modelSelection.provider)} · ${selectedCapability.maxContextTokens} ctx · tools ${selectedCapability.supportsToolUse ? 'yes' : 'no'} · files ${selectedCapability.supportsNativeFileAttachments ? 'native' : 'preprocess'} · vision ${selectedCapability.supportsVision ? 'yes' : 'no'}`
+              ? `${providerLabel(draft.modelSelection.provider, draft.language)} · ${selectedCapability.maxContextTokens} ctx · tools ${selectedCapability.supportsToolUse ? 'yes' : 'no'} · files ${selectedCapability.supportsNativeFileAttachments ? 'native' : 'preprocess'} · vision ${selectedCapability.supportsVision ? 'yes' : 'no'}`
               : wt('noCapabilityLoaded')}
           </div>
           {validation?.errors.map((error) => <div key={error} className={styles.validationLine}>{error}</div>)}

@@ -1,5 +1,6 @@
 import { Bot, BrainCircuit, FolderPlus, Globe, ShieldCheck, Waypoints } from 'lucide-react'
 import type { AppSettings, HistoryMessageRecord, ModelCapability, StreamStep } from '@shared/contracts'
+import { tLang } from '@/core/localize'
 
 export function statusLabel(language: AppSettings['language'], status: StreamStep['status']): string {
   return tLang(language, 'status.' + status)
@@ -14,15 +15,16 @@ export function stepIcon(step: StreamStep) {
   return <Waypoints size={14} />
 }
 
-export function capabilityLabel(capability: ModelCapability | null): string {
-  if (!capability) return 'unknown'
-  if (capability.status === 'recommended') return 'recommended'
-  if (capability.status === 'limited') return 'limited'
-  return 'unsupported'
+export function capabilityLabel(capability: ModelCapability | null, language: AppSettings['language'] = 'en'): string {
+  if (!capability) return tLang(language, 'settings.ui.capabilityStatus.unsupported')
+  if (capability.status === 'recommended') return tLang(language, 'settings.ui.capabilityStatus.supported')
+  if (capability.status === 'limited') return tLang(language, 'settings.ui.capabilityStatus.experimental')
+  return tLang(language, 'settings.ui.capabilityStatus.unsupported')
 }
 
-export function providerLabel(provider: AppSettings['modelSelection']['provider']): string {
-  return provider === 'ollama' ? 'Ollama' : 'LM Studio'
+export function providerLabel(provider: AppSettings['modelSelection']['provider'], language: AppSettings['language'] = 'en'): string {
+  if (provider === 'ollama') return tLang(language, 'providers.ollama', 'Ollama')
+  return tLang(language, 'providers.lmstudio', 'LM Studio')
 }
 
 export function formatBytes(size: number): string {

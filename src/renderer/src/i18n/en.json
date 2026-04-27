@@ -6,7 +6,7 @@
   },
   "splash": {
     "welcome": "Welcome to Acnoryx",
-    "description": "Your local AI agent for coding, research and chat",
+    "description": "Your local AI assistant for coding, research and chat",
     "continue": "Continue",
     "selectLanguage": "Select language"
   },
@@ -47,8 +47,8 @@
     "compact": "Compact",
     "expand": "Expand",
     "welcomeMessage": "What can I help you with today?",
-    "welcomeHint": "Enter to send, Shift+Enter for new line",
-    "sendHint": "Enter ↵ send · Shift+Enter new line",
+    "welcomeHint": "Press Enter to send, Shift+Enter for a new line",
+    "sendHint": "Enter ↵ to send · Shift+Enter for a new line",
     "attach": "Attach file",
     "dropFiles": "Drop files here...",
     "retry": "Retry",
@@ -240,6 +240,14 @@
     "composerPlaceholder": "Give Human supervisor a task...",
     "runAutopilot": "Run autopilot"
   },
+  "languages": {
+    "en": "English",
+    "vi": "Vietnamese"
+  },
+  "providers": {
+    "ollama": "Ollama",
+    "lmstudio": "LM Studio"
+  },
   "settings.ui": {
     "interface": "Interface",
     "languageOutput": "Language output",
@@ -259,6 +267,11 @@
     "workspaceRootPath": "Workspace root path",
     "sessionRetentionDays": "Session retention (days)",
     "memorySummarization": "Memory summarization",
+    "summarizationPolicies": {
+      "light": "Light",
+      "balanced": "Balanced",
+      "aggressive": "Aggressive"
+    },
     "terminalLineLimit": "Terminal line limit",
     "mainProfiles": "Main profiles",
     "displayName": "Display name",
@@ -294,6 +307,23 @@
     "completed": "Completed",
     "failed": "Failed",
     "retired": "Retired"
+  },
+  "browserPanel": {
+    "attachedPage": "Attached page",
+    "capturedScreenshot": "Captured screenshot",
+    "loadingLivePage": "Loading live page...",
+    "statusIdle": "idle",
+    "statusLoading": "loading",
+    "statusError": "error",
+    "statusAttached": "Live browser attached to this panel."
+  },
+  "overview": {
+    "human": "Human",
+    "consensus": "Consensus",
+    "model": "Model",
+    "budget": "Budget",
+    "activeWorkers": "Active workers",
+    "none": "None"
   },
   "assessment": {
     "agreed": "Agreed",
