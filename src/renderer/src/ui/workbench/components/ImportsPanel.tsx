@@ -15,12 +15,12 @@ export function ImportsPanel({
 }) {
   return (
     <div className={styles.importsPanel}>
-      <div className={styles.panelHeader}>{tLang('imports.title', 'Imports')}</div>
+      <div className={styles.panelHeader}>{tLang('imports.title')}</div>
       <div className={styles.attachmentRow}>
         {attachments.map((attachment) => (
           <AttachmentChip key={attachment.attachmentId} attachment={attachment} />
         ))}
-        {attachments.length === 0 ? <span className={styles.emptyHint}>{tLang('imports.noAttachments', 'No attachments yet.')}</span> : null}
+        {attachments.length === 0 ? <span className={styles.emptyHint}>{tLang('imports.noAttachments')}</span> : null}
       </div>
       {folders.length ? (
         <div className={styles.folderGrid}>

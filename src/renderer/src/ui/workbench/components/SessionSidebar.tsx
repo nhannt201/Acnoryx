@@ -39,7 +39,7 @@ export function SessionSidebar({
           </span>
           {!collapsed ? (
             <span className={styles.logoTextBlock}>
-              <strong>Acnoryx</strong>
+              <strong>{t('app.name', 'Acnoryx')}</strong>
               <small>{t('workbench.localAutopilot', 'Local autopilot')}</small>
             </span>
           ) : null}
@@ -50,7 +50,7 @@ export function SessionSidebar({
       </div>
       <button className={styles.primaryButton} onClick={onCreate} type="button">
         <Plus size={14} />
-        {!collapsed ? <span>{t('workbench.newSession', 'New Session')}</span> : null}
+        {!collapsed ? <span>{t('workbench.newSession', 'New session')}</span> : null}
       </button>
       <div className={styles.sessionList}>
         {sessions.map((session) => (

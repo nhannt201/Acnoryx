@@ -11,7 +11,7 @@ i18n.use(initReactI18next).init({
     vi: { translation: vi }
   },
   lng: savedLang,
-  fallbackLng: 'en',
+  fallbackLng: undefined,
   interpolation: {
     escapeValue: false
   }

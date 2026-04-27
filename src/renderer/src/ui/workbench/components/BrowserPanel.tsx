@@ -110,7 +110,7 @@ export function BrowserPanel({
       id: crypto.randomUUID(),
       role: 'system',
       timestamp: new Date().toISOString(),
-      content: `${tLang(language, 'Đã đính kèm trang', 'Attached page')}: ${page.url}\n${page.textPreview}`,
+      content: `${tLang(language, 'browserPanel.attachedPage', '')}: ${page.url}\n${page.textPreview}`,
       attachments: [],
       language,
       relatedRunId: undefined
@@ -126,7 +126,7 @@ export function BrowserPanel({
       id: crypto.randomUUID(),
       role: 'system',
       timestamp: new Date().toISOString(),
-      content: `${tLang(language, 'Đã chụp ảnh màn hình', 'Captured screenshot')}: ${screenshotPath}`,
+      content: `${tLang(language, 'browserPanel.capturedScreenshot', '')}: ${screenshotPath}`,
       attachments: [],
       language,
       relatedRunId: undefined
@@ -155,15 +155,21 @@ export function BrowserPanel({
       <div className={styles.panelHeader}>
         <div className={styles.panelTitle}>
           <Globe size={14} />
-          <span>{activeTab?.title || 'Browser'}</span>
+          <span>{activeTab?.title || tLang(language, 'browserPanel.tab', 'Browser')}</span>
         </div>
-        <div className={styles.panelMeta}>{activeTab?.loading ? 'loading' : activeTab?.url || 'idle'}</div>
+        <div className={styles.panelMeta}>
+  {activeTab?.loading
+    ? tLang(language, 'browserPanel.statusLoading', '')
+    : activeTab?.url
+    ? null
+    : tLang(language, 'browserPanel.statusIdle', '')}
+</div>
       </div>
 
       <div className={styles.browserToolbar}>
         <input
           className={styles.inlineInput}
-          placeholder="https://"
+          placeholder={tLang(language, 'browserPanel.urlPlaceholder', 'https://')}
           value={address}
           onChange={(event) => setAddress(event.target.value)}
           onKeyDown={(event) => {
@@ -171,32 +177,32 @@ export function BrowserPanel({
           }}
         />
         <button className={styles.secondaryButton} type="button" onClick={() => void navigate()}>
-          {tLang(language, 'Đi', 'Go')}
+          {tLang(language, 'browserPanel.go', '')}
         </button>
         <button className={styles.iconButton} type="button" onClick={() => session && activeTab && void window.acnoryx.browser.back(session.summary.id, activeTab.id)} disabled={!activeTab?.canGoBack}>
-          {tLang(language, 'Lùi', 'Back')}
+          {tLang(language, 'browserPanel.back', '')}
         </button>
         <button className={styles.iconButton} type="button" onClick={() => session && activeTab && void window.acnoryx.browser.forward(session.summary.id, activeTab.id)} disabled={!activeTab?.canGoForward}>
-          {tLang(language, 'Tới', 'Next')}
+          {tLang(language, 'browserPanel.next', '')}
         </button>
         <button className={styles.iconButton} type="button" onClick={() => session && activeTab && void window.acnoryx.browser.reload(session.summary.id, activeTab.id)} disabled={!activeTab}>
-          {tLang(language, 'Tải lại', 'Reload')}
+          {tLang(language, 'browserPanel.reload', '')}
         </button>
         <button className={styles.secondaryButton} type="button" onClick={() => void pickLiveElement()} disabled={!activeTab || picking}>
           <Search size={14} />
-          <span>{picking ? tLang(language, 'Đang chọn...', 'Picking...') : tLang(language, 'Chọn phần tử', 'Pick element')}</span>
+          <span>{picking ? tLang(language, 'browserPanel.picking', '') : tLang(language, 'browserPanel.pickElement', '')}</span>
         </button>
         <button className={styles.secondaryButton} type="button" onClick={() => void captureScreenshot(false)} disabled={!activeTab}>
           <ImageIcon size={14} />
-          <span>{tLang(language, 'Ảnh', 'Shot')}</span>
+          <span>{tLang(language, 'browserPanel.screenshot', '')}</span>
         </button>
         <button className={styles.secondaryButton} type="button" onClick={() => void captureScreenshot(true)} disabled={!activeTab}>
           <ImageIcon size={14} />
-          <span>Full</span>
+          <span>{tLang(language, 'browserPanel.fullScreenshot', 'Full')}</span>
         </button>
         <button className={styles.secondaryButton} type="button" onClick={() => void attachPage()} disabled={!activeTab}>
           <Link2 size={14} />
-          <span>{tLang(language, 'Đính kèm', 'Attach')}</span>
+          <span>{tLang(language, 'browserPanel.attach', '')}</span>
         </button>
       </div>
 
@@ -216,13 +222,15 @@ export function BrowserPanel({
       <div ref={hostRef} className={styles.browserViewport}>
         {!activeTab ? (
           <div className={styles.browserEmpty}>
-            {tLang(language, 'Chưa có browser tab. Mở một URL để browser agent bắt đầu.', 'No browser tab yet. Open a URL to let the browser agent begin.')}
+            {tLang(language, 'browserPanel.noBrowserTab', '')}
           </div>
         ) : !surfaceVisible ? (
-          <div className={styles.browserPickHint}>{tLang(language, 'Browser tạm ẩn khi đang mở cài đặt.', 'Browser surface hidden while settings are open.')}</div>
+          <div className={styles.browserPickHint}>{tLang(language, 'browserPanel.settingsOpen', '')}</div>
         ) : (
           <div className={styles.browserHostHint}>
-            <span>{activeTab.loading ? tLang(language, 'Đang tải trang live...', 'Loading live page...') : tLang(language, 'Live browser đã gắn vào panel này.', 'Live browser attached to this panel.')}</span>
+            <span>{activeTab.loading
+    ? tLang(language, 'browserPanel.statusLoading', '')
+    : tLang(language, 'browserPanel.statusAttached', '')}</span>
             <span>{activeTab.url}</span>
           </div>
         )}
@@ -231,22 +239,22 @@ export function BrowserPanel({
       {activeTab ? (
         <div className={styles.browserDebugCard}>
           <div className={styles.browserDebugRow}>
-            <span>URL</span>
+            <span>{tLang(language, 'browserPanel.debugUrl', 'URL')}</span>
             <strong>{activeTab.url}</strong>
           </div>
           <div className={styles.browserDebugRow}>
-            <span>History</span>
+            <span>{tLang(language, 'browserPanel.debugHistory', 'History')}</span>
             <strong>{(activeTab.historyIndex || 0) + 1}/{activeTab.historyCount || 1}</strong>
           </div>
           <div className={styles.browserDebugRow}>
-            <span>Viewport</span>
+            <span>{tLang(language, 'browserPanel.debugViewport', 'Viewport')}</span>
             <strong>{activeTab.viewport ? `${activeTab.viewport.width}x${activeTab.viewport.height}` : '--'}</strong>
           </div>
           {activeTab.lastScreenshotPath ? (
             <div className={styles.browserDebugRow}>
-              <span>Last shot</span>
+              <span>{tLang(language, 'browserPanel.lastShot', 'Last shot')}</span>
               <button className={styles.secondaryButton} type="button" onClick={() => void window.acnoryx.system.openPath(activeTab.lastScreenshotPath!)}>
-                Open
+                {tLang(language, 'browserPanel.openFile', 'Open')}
               </button>
             </div>
           ) : null}
@@ -256,12 +264,12 @@ export function BrowserPanel({
       {pickedElement ? (
         <div className={styles.pickCard}>
           <div className={styles.pickCardHeader}>
-            <div className={styles.pickCardTitle}>{pickedElement.tagName} · {pickedElement.selector || pickedElement.xpath || 'unknown selector'}</div>
+            <div className={styles.pickCardTitle}>{pickedElement.tagName} · {pickedElement.selector || pickedElement.xpath || tLang(language, 'browserPanel.unknownSelector', 'unknown selector')}</div>
             <button className={styles.iconButton} type="button" onClick={() => void navigator.clipboard.writeText(pickedElement.selector || pickedElement.xpath || '')}>
               <Copy size={14} />
             </button>
           </div>
-          <div className={styles.pickCardText}>{pickedElement.text || 'No text captured.'}</div>
+          <div className={styles.pickCardText}>{pickedElement.text || tLang(language, 'browserPanel.noTextCaptured', 'No text captured.')}</div>
           <div className={styles.artifactList}>
             <span className={styles.artifactChip}>{pickedElement.url}</span>
             {pickedElement.xpath ? <span className={styles.artifactChip}>{pickedElement.xpath}</span> : null}
@@ -271,11 +279,11 @@ export function BrowserPanel({
           </div>
           <div className={styles.pickCardActions}>
             <button className={styles.secondaryButton} type="button" onClick={() => onAttachElement(pickedElement)}>
-              Attach to chat
+              {tLang(language, 'browserPanel.attachToChat', 'Attach to chat')}
             </button>
             {pickedElement.screenshotPath ? (
               <button className={styles.secondaryButton} type="button" onClick={() => void window.acnoryx.system.openPath(pickedElement.screenshotPath!)}>
-                Open shot
+                {tLang(language, 'browserPanel.openShot', 'Open shot')}
               </button>
             ) : null}
           </div>

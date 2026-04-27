@@ -37,9 +37,9 @@
 .feedbackBubble {
   padding: 4px 12px;
   border-radius: 12px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   background: var(--color-success);
-  color: #fff;
+  color: var(--color-text-inverse);
 }
 
 .agreed {
@@ -49,7 +49,7 @@
 .consensusLine {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   padding: 8px;
 }
 
@@ -58,7 +58,7 @@
   height: 20px;
   border-radius: 50%;
   background: var(--color-success);
-  color: #fff;
+  color: var(--color-text-inverse);
   display: flex;
   align-items: center;
   justify-content: center;

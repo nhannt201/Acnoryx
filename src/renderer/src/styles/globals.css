@@ -6,6 +6,10 @@
   padding: 0;
 }
 
+html {
+  scroll-behavior: smooth;
+}
+
 html, body, #root {
   height: 100%;
   overflow: hidden;
@@ -45,8 +49,8 @@ input, select, textarea {
 }
 
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 4px;
+  height: 4px;
 }
 
 ::-webkit-scrollbar-track {
@@ -54,12 +58,12 @@ input, select, textarea {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--color-gray-300);
+  background: color-mix(in srgb, var(--color-gray-300) 60%, transparent);
   border-radius: var(--radius-full);
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--color-gray-400);
+  background: color-mix(in srgb, var(--color-gray-400) 70%, transparent);
 }
 
 /* Titlebar drag region */
@@ -69,4 +73,35 @@ input, select, textarea {
 
 .titlebar-no-drag {
   -webkit-app-region: no-drag;
+}
+
+/* Focus states — glass ring effect */
+:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--color-bg), 0 0 0 4px var(--color-primary);
+}
+
+/* Subtle text shadow for readability on glass backgrounds */
+body, p, h1, h2, h3, h4, h5, h6 {
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
+}
+
+/* Selection styling with primary color tint */
+::selection {
+  background: color-mix(in srgb, var(--color-primary) 30%, transparent);
+  color: inherit;
+}
+
+/* Link hover improvements */
+a:hover {
+  text-decoration: underline;
+}
+
+/* Button hover improvements */
+button:hover {
+  opacity: 0.85;
+}
+
+button:active {
+  opacity: 0.75;
 }

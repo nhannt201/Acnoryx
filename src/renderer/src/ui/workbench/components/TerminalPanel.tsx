@@ -58,7 +58,7 @@ export function TerminalPanel({ language, workspacePath }: { language: AppSettin
       <div className={styles.terminalComposer}>
         <input
           className={styles.inlineInput}
-          placeholder={tLang(language, 'Chạy lệnh trong working copy', 'Run a command in the working copy')}
+          placeholder={t('terminal.placeholder', 'Run a command in the working copy')}
           value={command}
           onChange={(event) => setCommand(event.target.value)}
           onKeyDown={(event) => {
@@ -71,7 +71,7 @@ export function TerminalPanel({ language, workspacePath }: { language: AppSettin
       </div>
 
       <div className={styles.terminalOutput}>
-        {terminalEntries.length === 0 ? <div className={styles.emptyHint}>{tLang(language, 'Chưa có terminal run.', 'No terminal runs yet.')}</div> : null}
+        {terminalEntries.length === 0 ? <div className={styles.emptyHint}>{t('terminal.noRunsYet', 'No terminal runs yet.')}</div> : null}
         {terminalEntries.map((entry) => (
           <div key={entry.id} className={styles.terminalEntry}>
             <div className={styles.terminalEntryHeader}>

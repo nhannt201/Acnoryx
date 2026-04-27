@@ -1,5 +1,6 @@
 import { Bot, BrainCircuit } from 'lucide-react'
 import type { AppSettings } from '@shared/contracts'
+import { useTranslation } from 'react-i18next'
 import styles from './ProfileFeedbackBubble.module.css'
 
 type FeedbackItem = {
@@ -14,12 +15,13 @@ export function ProfileFeedbackBubble({
   profiles: { id: string; label: string }[]
   language: AppSettings['language']
 }) {
+  const { t } = useTranslation()
   return (
     <div className={styles.feedbackContainer}>
       {/* Human supervisor */}
       <div className={`${styles.profileNode} ${styles.human}`}>
         <Bot size={20} />
-        <span className={styles.nodeName}>{'Human Supervisor'}</span>
+        <span className={styles.nodeName}>{t('profile.humanSupervisor', 'Human Supervisor')}</span>
       </div>
 
       {/* Profile nodes */}
@@ -34,7 +36,7 @@ export function ProfileFeedbackBubble({
       {profiles.map((profile) => (
         <div key={`feedback-${profile.id}`} className={styles.feedbackRow}>
           <div className={`${styles.feedbackBubble} ${styles.agreed}`}>
-            {'✓ Agreed'}
+            {t('profile.agreed', '✓ Agreed')}
           </div>
         </div>
       ))}
@@ -43,7 +45,7 @@ export function ProfileFeedbackBubble({
       <div className={styles.consensusLine}>
         {profiles.map((profile, i) => (
           <span key={`consensus-${profile.id}`} className={`${styles.consensusDot} ${i === 0 ? styles.first : ''} ${i === profiles.length - 1 ? styles.last : ''}`}>
-            {'✓'}
+            {t('profile.agreed', '✓')}
           </span>
         ))}
       </div>

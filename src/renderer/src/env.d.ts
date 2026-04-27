@@ -83,4 +83,37 @@ declare interface Window {
       searchChatHistory: (query: string, maxResults: number) => Promise<string>
     }
   }
+  acnoryx: AcnoryxApi
+}
+
+import type { AppSettings, BrowserHostBounds, ElementPickRecord } from '@shared/contracts'
+
+declare interface AcnoryxApi {
+  window: { minimize: () => void; maximize: () => void; close: () => void; isMaximized: () => Promise<boolean>; onMaximizedChanged: (callback: (maximized: boolean) => void) => void }
+  sessions: { list: (customRoot?: string | null) => Promise<unknown[]>; create: (settings: unknown, customRoot?: string | null) => Promise<unknown>; load: (sessionId: string, customRoot?: string | null) => Promise<unknown>; delete: (sessionId: string, customRoot?: string | null) => Promise<unknown>; appendMessage: (sessionId: string, message: unknown, customRoot?: string | null) => Promise<void>; savePlan: (sessionId: string, plan: unknown, customRoot?: string | null) => Promise<unknown>; saveTodos: (sessionId: string, todos: unknown[], customRoot?: string | null) => Promise<unknown>; createRun: (sessionId: string, summary: string, customRoot?: string | null) => Promise<unknown>; appendRunStep: (sessionId: string, runId: string, step: Record<string, unknown>, customRoot?: string | null) => Promise<boolean>; saveCaseState: (sessionId: string, caseState: unknown, customRoot?: string | null) => Promise<unknown> }
+  imports: { files: (sessionId: string, filePaths: string[], modelInfo: Record<string, unknown>, customRoot?: string | null) => Promise<unknown>; folder: (sessionId: string, folderPath: string, modelInfo: Record<string, unknown>, customRoot?: string | null) => Promise<unknown> }
+  browser: { getState: (sessionId: string) => Promise<{ sessionId: string; tabs: unknown[] }>; openTab: (sessionId: string, url: string) => Promise<unknown>; navigate: (sessionId: string, tabId: string, url: string) => Promise<unknown>; back: (sessionId: string, tabId: string) => Promise<unknown>; forward: (sessionId: string, tabId: string) => Promise<unknown>; reload: (sessionId: string, tabId: string) => Promise<unknown>; closeTab: (sessionId: string, tabId: string) => Promise<unknown>; syncHost: (sessionId: string, tabId: string, bounds: unknown) => Promise<void>; hideHost: () => Promise<void>; screenshot: (sessionId: string, tabId: string, fullPage: boolean) => Promise<string>; attachPage: (sessionId: string, tabId: string) => Promise<unknown>; extractText: (tabId: string) => Promise<unknown>; click: (tabId: string, selector: string) => Promise<unknown>; type: (tabId: string, selector: string, text: string) => Promise<unknown>; pickElement: (sessionId: string, tabId: string, customRoot?: string | null) => Promise<unknown>; pickElementAt: (sessionId: string, tabId: string, point: { x: number; y: number; renderedWidth: number; renderedHeight: number }) => Promise<unknown>; savePick: (sessionId: string, pick: unknown, customRoot?: string | null) => Promise<unknown>; onStateChanged: (callback: (payload: { sessionId: string; tabs: unknown[] }) => void) => () => void }
+  dialogs: { selectFiles: () => Promise<string[]>; selectFolder: () => Promise<string> }
+  terminal: { runCommand: (workspace: string, command: string, cwd?: string) => Promise<{ output: string; success: boolean }> }
+  system: { openPath: (targetPath: string) => Promise<void>; getRoot: (customRoot?: string | null) => Promise<string>; disposeBrowser: () => Promise<void> }
+}
+
+declare interface Window {
+  acnoryx: AcnoryxApi
+  i18n: import('i18next').TFunction
+import type { AppSettings, BrowserHostBounds, ElementPickRecord } from '@shared/contracts'
+
+declare interface AcnoryxApi {
+  window: { minimize: () => void; maximize: () => void; close: () => void; isMaximized: () => Promise<boolean>; onMaximizedChanged: (callback: (maximized: boolean) => void) => void }
+  sessions: { list: (customRoot?: string | null) => Promise<unknown[]>; create: (settings: unknown, customRoot?: string | null) => Promise<unknown>; load: (sessionId: string, customRoot?: string | null) => Promise<unknown>; delete: (sessionId: string, customRoot?: string | null) => Promise<unknown>; appendMessage: (sessionId: string, message: unknown, customRoot?: string | null) => Promise<void>; savePlan: (sessionId: string, plan: unknown, customRoot?: string | null) => Promise<unknown>; saveTodos: (sessionId: string, todos: unknown[], customRoot?: string | null) => Promise<unknown>; createRun: (sessionId: string, summary: string, customRoot?: string | null) => Promise<unknown>; appendRunStep: (sessionId: string, runId: string, step: Record<string, unknown>, customRoot?: string | null) => Promise<boolean>; saveCaseState: (sessionId: string, caseState: unknown, customRoot?: string | null) => Promise<unknown> }
+  imports: { files: (sessionId: string, filePaths: string[], modelInfo: Record<string, unknown>, customRoot?: string | null) => Promise<unknown>; folder: (sessionId: string, folderPath: string, modelInfo: Record<string, unknown>, customRoot?: string | null) => Promise<unknown> }
+  browser: { getState: (sessionId: string) => Promise<{ sessionId: string; tabs: unknown[] }>; openTab: (sessionId: string, url: string) => Promise<unknown>; navigate: (sessionId: string, tabId: string, url: string) => Promise<unknown>; back: (sessionId: string, tabId: string) => Promise<unknown>; forward: (sessionId: string, tabId: string) => Promise<unknown>; reload: (sessionId: string, tabId: string) => Promise<unknown>; closeTab: (sessionId: string, tabId: string) => Promise<unknown>; syncHost: (sessionId: string, tabId: string, bounds: unknown) => Promise<void>; hideHost: () => Promise<void>; screenshot: (sessionId: string, tabId: string, fullPage: boolean) => Promise<string>; attachPage: (sessionId: string, tabId: string) => Promise<unknown>; extractText: (tabId: string) => Promise<unknown>; click: (tabId: string, selector: string) => Promise<unknown>; type: (tabId: string, selector: string, text: string) => Promise<unknown>; pickElement: (sessionId: string, tabId: string, customRoot?: string | null) => Promise<unknown>; pickElementAt: (sessionId: string, tabId: string, point: { x: number; y: number; renderedWidth: number; renderedHeight: number }) => Promise<unknown>; savePick: (sessionId: string, pick: unknown, customRoot?: string | null) => Promise<unknown>; onStateChanged: (callback: (payload: { sessionId: string; tabs: unknown[] }) => void) => () => void }
+  dialogs: { selectFiles: () => Promise<string[]>; selectFolder: () => Promise<string> }
+  terminal: { runCommand: (workspace: string, command: string, cwd?: string) => Promise<{ output: string; success: boolean }> }
+  system: { openPath: (targetPath: string) => Promise<void>; getRoot: (customRoot?: string | null) => Promise<string>; disposeBrowser: () => Promise<void> }
+}
+
+declare interface Window {
+  acnoryx: AcnoryxApi
+  i18n: import('i18next').TFunction
 }

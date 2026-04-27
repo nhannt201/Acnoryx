@@ -35,26 +35,21 @@ function resolveFlatKey(key: string): string | undefined {
 export function tLang(languageOrKey: AppLanguage | string, keyOrFallback?: string, fallback?: string): string {
   const explicitLanguage = isAppLanguage(languageOrKey)
   const key = explicitLanguage ? (keyOrFallback || '') : languageOrKey
-  const translated = key ? (window.i18n?.t(key) ?? '') : ''
 
+  // Try i18n translation first — respects current selected language only
+  const translated = key ? (window.i18n?.t(key) ?? '') : ''
   if (translated && translated !== key) {
     return translated
   }
 
+  // Try flat nested resolution
   const flatResolved = key ? resolveFlatKey(key) : undefined
   if (flatResolved) {
     return flatResolved
   }
 
-  if (explicitLanguage && keyOrFallback !== undefined) {
-    if (fallback !== undefined) {
-      return looksLikeTranslationKey(keyOrFallback) ? fallback : (languageOrKey === 'vi' ? keyOrFallback : fallback)
-    }
-
-    return keyOrFallback
-  }
-
-  return keyOrFallback || key
+  // No translation found — do not use hardcoded fallback strings
+  return ''
 }
 
 export function formatRelativeTimestamp(timestamp: string, language: AppLanguage): string {

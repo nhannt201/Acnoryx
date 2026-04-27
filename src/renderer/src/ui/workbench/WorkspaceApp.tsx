@@ -398,7 +398,7 @@ export function WorkspaceApp() {
     setActiveSession(refreshed)
     const message = createMessage(
       'system',
-      `${tLang(settings.language, 'Đã import file', 'Imported files')}: ${(manifests as AttachmentManifest[]).map((item) => item.originalName).join(', ')}`,
+            `${tLang(settings.language, 'workbench.importedFiles')}: ${(manifests as AttachmentManifest[]).map((item) => item.originalName).join(', ')}`,
       settings.language
     )
     await window.acnoryx.sessions.appendMessage(activeSession.summary.id, message, settings.workspaceRootPath)
@@ -414,7 +414,7 @@ export function WorkspaceApp() {
     setActiveSession(refreshed)
     const message = createMessage(
       'system',
-      `${tLang(settings.language, 'Đã import folder', 'Imported folder')}: ${manifest.originalPath}`,
+            `${tLang(settings.language, 'workbench.importedFolder')}: ${manifest.originalPath}`,
       settings.language
     )
     await window.acnoryx.sessions.appendMessage(activeSession.summary.id, message, settings.workspaceRootPath)
@@ -443,35 +443,11 @@ export function WorkspaceApp() {
       void loadSessionState(activeSessionId, settings.workspaceRootPath, settings).finally(() => setLoading(false))
     }
     return (
-      <div style={{
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        justifyContent: 'center',
-        height: '100vh',
-        margin: 0,
-        background: '#1a1a2e',
-        color: '#e0e0e0',
-        fontFamily: 'Inter, sans-serif',
-        padding: '2rem',
-        boxSizing: 'border-box'
-      }}>
-        <div style={{ fontSize: '3rem', marginBottom: '1rem' }}>⚠️</div>
-        <h1 style={{ margin: '0 0 0.5rem', fontSize: '1.5rem', fontWeight: 600 }}>IPC Communication Error</h1>
-        <p style={{ opacity: 0.7, marginBottom: '1.5rem' }}>{ipcError}</p>
-        <button onClick={reload} style={{
-          padding: '0.75rem 1.5rem',
-          background: '#4361ee',
-          color: '#fff',
-          border: 'none',
-          borderRadius: '8px',
-          cursor: 'pointer',
-          fontSize: '0.9rem',
-          fontWeight: 500,
-          display: 'flex',
-          alignItems: 'center',
-          gap: '0.5rem'
-        }}>
+      <div className={styles.ipcErrorState}>
+        <span style={{ fontSize: '3rem', marginBottom: '1rem' }}>⚠️</span>
+        <h1>IPC Communication Error</h1>
+        <p>{ipcError}</p>
+        <button className={styles.ipcErrorRetry} onClick={reload}>
           🔄 Retry Connection
         </button>
       </div>
@@ -520,7 +496,7 @@ export function WorkspaceApp() {
                   {sidebarCollapsed ? <ChevronRight size={14} /> : <ChevronLeft size={14} />}
                 </button>
                 <MonitorSmartphone size={14} />
-                <span>{activeSession?.summary.title || 'Acnoryx'}</span>
+                <span>{activeSession?.summary.title || tLang('app.name', 'Acnoryx')}</span>
               </div>
               <div className={styles.workspaceHeaderControls}>
                 <button
@@ -618,13 +594,13 @@ export function WorkspaceApp() {
                   />
                   <div className={styles.composerFooter}>
                     <div className={styles.composerActions}>
-                      <button className={styles.iconButton} onClick={() => void attachFiles()} type="button" title="Attach files"><ImageIcon size={14} /></button>
-                      <button className={styles.iconButton} onClick={() => void attachFolder()} type="button" title="Attach folder"><FolderPlus size={14} /></button>
+                      <button className={styles.iconButton} onClick={() => void attachFiles()} type="button" title={tLang(settings.language, 'workbench.attachFiles')}><ImageIcon size={14} /></button>
+                      <button className={styles.iconButton} onClick={() => void attachFolder()} type="button" title={tLang(settings.language, 'workbench.attachFolder')}><FolderPlus size={14} /></button>
                       <button
                         className={styles.iconButton}
                         type="button"
                         onClick={() => setBrowserOpen((current) => !current)}
-                        title={browserOpen ? tLang(settings.language, 'Ẩn panel browser', 'Hide browser panel') : tLang(settings.language, 'Hiện panel browser', 'Show browser panel')}
+                        title={tLang(settings.language, 'workbench.hideBrowserPanel')}
                       >
                         <Globe size={14} />
                       </button>
@@ -632,7 +608,7 @@ export function WorkspaceApp() {
                         className={styles.iconButton}
                         type="button"
                         onClick={() => setTerminalOpen((current) => !current)}
-                        title={terminalOpen ? tLang(settings.language, 'Ẩn panel terminal', 'Hide terminal panel') : tLang(settings.language, 'Hiện panel terminal', 'Show terminal panel')}
+                        title={terminalOpen ? tLang(settings.language, 'workbench.hideTerminalPanel') : tLang(settings.language, 'workbench.showTerminalPanel')}
                       >
                         <Terminal size={14} />
                       </button>

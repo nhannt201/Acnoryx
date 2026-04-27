@@ -238,7 +238,15 @@
     "toggleSidebar": "Toggle sidebar",
     "switchLanguage": "Switch language",
     "composerPlaceholder": "Give Human supervisor a task...",
-    "runAutopilot": "Run autopilot"
+    "runAutopilot": "Run autopilot",
+    "togglePause": "Toggle pause",
+    "stopAutopilot": "Stop autopilot",
+    "importedFiles": "Imported files",
+    "importedFolder": "Imported folder",
+    "hideBrowserPanel": "Hide browser panel",
+    "showBrowserPanel": "Show browser panel",
+    "hideTerminalPanel": "Hide terminal panel",
+    "showTerminalPanel": "Show terminal panel"
   },
   "languages": {
     "en": "English",
@@ -315,7 +323,27 @@
     "statusIdle": "idle",
     "statusLoading": "loading",
     "statusError": "error",
-    "statusAttached": "Live browser attached to this panel."
+    "statusAttached": "Live browser attached to this panel.",
+    "tab": "Browser",
+    "urlPlaceholder": "https://",
+    "go": "Go",
+    "back": "Back",
+    "next": "Forward",
+    "reload": "Reload",
+    "pickElement": "Pick Element",
+    "picking": "Picking...",
+    "screenshot": "Screenshot",
+    "fullScreenshot": "Full",
+    "attach": "Attach Page",
+    "noBrowserTab": "No browser tab available",
+    "settingsOpen": "Open settings to enable element picking",
+    "viewportWidth": "Viewport width: {{width}}px",
+    "viewportHeight": "Viewport height: {{height}}px",
+    "openFile": "Open",
+    "attachToChat": "Attach to chat",
+    "openShot": "Open shot",
+    "unknownSelector": "unknown selector",
+    "noTextCaptured": "No text captured."
   },
   "overview": {
     "human": "Human",
@@ -328,5 +356,17 @@
   "assessment": {
     "agreed": "Agreed",
     "review": "Review needed"
+  },
+  "profile": {
+    "humanSupervisor": "Human Supervisor",
+    "agreed": "✓ Agreed"
+  },
+  "plan": {
+    "title": "Plan / Todo",
+    "noActivePlan": "No active plan yet."
+  },
+  "terminal": {
+    "placeholder": "Run a command in the working copy",
+    "noRunsYet": "No terminal runs yet."
   }
 }

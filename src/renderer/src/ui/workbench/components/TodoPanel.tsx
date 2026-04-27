@@ -1,11 +1,12 @@
-import { tLang } from '@/core/localize'
-import type { AppSettings, SessionRecord } from '@shared/contracts'
+import { useTranslation } from 'react-i18next'
+import type { SessionRecord } from '@shared/contracts'
 import styles from '../WorkspaceApp.module.css'
 
-export function TodoPanel({ session, language }: { session: SessionRecord | null; language: AppSettings['language'] }) {
+export function TodoPanel({ session }: { session: SessionRecord | null }) {
+  const { t } = useTranslation()
   return (
     <div className={styles.todoPanel}>
-      <div className={styles.panelHeader}>{tLang(language, 'Plan / Todo', 'Plan / Todo')}</div>
+      <div className={styles.panelHeader}>{t('plan.title', 'Plan / Todo')}</div>
       {session?.todos.length ? (
         session.todos.map((item) => (
           <div key={item.id} className={styles.todoItem}>
@@ -24,8 +25,9 @@ export function TodoPanel({ session, language }: { session: SessionRecord | null
           </div>
         ))
       ) : (
-        <div className={styles.emptyHint}>{tLang(language, 'Chưa có plan active.', 'No active plan yet.')}</div>
+        <div className={styles.emptyHint}>{t('plan.noActivePlan', 'No active plan yet.')}</div>
       )}
     </div>
   )
+}
 }

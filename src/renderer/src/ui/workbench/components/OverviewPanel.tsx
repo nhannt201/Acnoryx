@@ -107,8 +107,8 @@ export function OverviewPanel({ session, caseState, capability, language }: Over
         </div>
       ) : null}
 
-      {validation?.warnings.length || validation?.errors.length ? (
-        <div className={styles.validationBox}>
+      {(validation?.warnings.length || validation?.errors.length) ? (
+        <div className={`${styles.validationBox}${validation.errors.length ? ' error' : ' warning'}`}>
           {validation.errors.map((error) => (
             <div key={error} className={styles.validationLine}>{error}</div>
           ))}

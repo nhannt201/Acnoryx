@@ -246,7 +246,17 @@
     "toggleSidebar": "Bật/tắt sidebar",
     "switchLanguage": "Chuyển ngôn ngữ",
     "composerPlaceholder": "Giao cho giám sát viên Human một nhiệm vụ...",
-    "runAutopilot": "Chạy autopilot"
+    "runAutopilot": "Chạy autopilot",
+    "togglePause": "Bật/tắt tạm dừng",
+    "stopAutopilot": "Dừng autopilot",
+    "importedFiles": "Đã import file",
+    "importedFolder": "Đã import thư mục",
+    "hideBrowserPanel": "Ẩn panel browser",
+    "showBrowserPanel": "Hiện panel browser",
+    "hideTerminalPanel": "Ẩn panel terminal",
+    "showTerminalPanel": "Hiện panel terminal",
+    "attachFiles": "Đính kèm file",
+    "attachFolder": "Đính kèm thư mục"
   },
   "settings.ui": {
     "interface": "Giao diện",
@@ -312,6 +322,10 @@
     "agreed": "Đồng ý",
     "review": "Cần xem xét"
   },
+  "profile": {
+    "humanSupervisor": "Giám sát viên Human",
+    "agreed": "✓ Đồng ý"
+  },
   "browserPanel": {
     "attachedPage": "Trang đã gắn",
     "capturedScreenshot": "Đã chụp ảnh màn hình",
@@ -332,7 +346,16 @@
     "noBrowserTab": "Không có tab trình duyệt nào khả dụng",
     "settingsOpen": "Mở cài đặt để bật chọn phần tử",
     "viewportWidth": "Độ rộng viewport: {{width}}px",
-    "viewportHeight": "Độ cao viewport: {{height}}px"
+    "viewportHeight": "Độ cao viewport: {{height}}px",
+    "lastShot": "Ảnh cuối",
+    "openFile": "Mở",
+    "attachToChat": "Gắn vào chat",
+    "openShot": "Mở ảnh",
+    "unknownSelector": "selector không xác định",
+    "noTextCaptured": "Không có văn bản.",
+    "debugUrl": "URL",
+    "debugHistory": "Lịch sử",
+    "debugViewport": "Viewport"
   },
   "overview": {
     "human": "Human",
@@ -341,5 +364,17 @@
     "budget": "Ngân sách",
     "activeWorkers": "Công nhân hoạt động",
     "none": "Không có"
+  },
+  "profile": {
+    "humanSupervisor": "Giám sát viên Human",
+    "agreed": "✓ Đồng ý"
+  },
+  "plan": {
+    "title": "Kế hoạch / Todo",
+    "noActivePlan": "Chưa có kế hoạch nào."
+  },
+  "terminal": {
+    "placeholder": "Chạy lệnh trong working copy",
+    "noRunsYet": "Chưa có terminal run nào."
   }
 }

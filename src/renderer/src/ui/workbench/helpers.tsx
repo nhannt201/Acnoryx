@@ -23,8 +23,8 @@ export function capabilityLabel(capability: ModelCapability | null, language: Ap
 }
 
 export function providerLabel(provider: AppSettings['modelSelection']['provider'], language: AppSettings['language'] = 'en'): string {
-  if (provider === 'ollama') return tLang(language, 'providers.ollama', 'Ollama')
-  return tLang(language, 'providers.lmstudio', 'LM Studio')
+  if (provider === 'ollama') return tLang(language, 'providers.ollama')
+  return tLang(language, 'providers.lmstudio')
 }
 
 export function formatBytes(size: number): string {
